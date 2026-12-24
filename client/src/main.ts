@@ -36,7 +36,7 @@ class LightsOut404App {
   constructor() {
     this.network = new GameNetworkClient(
       (msg) => this.handleServerMessage(msg),
-      (connected) => this.lobbyUI.setConnectionStatus(connected),
+      (connected, label) => this.lobbyUI.setConnectionStatus(connected, label),
     );
 
     this.controls = new CrossPlatformControls(this.canvasEl, {

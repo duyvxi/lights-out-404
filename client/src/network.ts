@@ -1,4 +1,5 @@
 import type { C2SMessage, S2CMessage } from '../../shared/protocol.js';
+import { BrowserP2PTransport } from './p2pTransport.js';
 
 const STORAGE_KEY = 'lights_out_404_session';
 
@@ -9,21 +10,44 @@ export interface SavedSession {
   savedAt: number;
 }
 
+function shouldStartInP2PMode(): boolean {
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('mode') === 'p2p') return true;
+  if (params.get('mode') === 'ws') return false;
+  const host = window.location.hostname;
+  return host.endsWith('.github.io') || host === 'github.io' || window.location.protocol === 'file:';
+}
+
 export class GameNetworkClient {
   private ws: WebSocket | null = null;
+  private p2p: BrowserP2PTransport | null = null;
+  private usingP2P = false;
+  private wsEverOpened = false;
   private onMessageCb: (msg: S2CMessage) => void;
-  private onStatusCb: (connected: boolean) => void;
+  private onStatusCb: (connected: boolean, label?: string) => void;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private pendingQueue: C2SMessage[] = [];
   private manualClose = false;
 
-  constructor(onMessage: (msg: S2CMessage) => void, onStatus: (connected: boolean) => void) {
+  constructor(
+    onMessage: (msg: S2CMessage) => void,
+    onStatus: (connected: boolean, label?: string) => void,
+  ) {
     this.onMessageCb = onMessage;
     this.onStatusCb = onStatus;
+    this.usingP2P = shouldStartInP2PMode();
   }
 
   connect(): void {
     this.manualClose = false;
+    if (this.usingP2P) {
+      if (!this.p2p) {
+        this.p2p = new BrowserP2PTransport(this.onMessageCb, this.onStatusCb);
+      }
+      this.p2p.connect();
+      return;
+    }
+
     if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
       return;
     }
@@ -34,7 +58,8 @@ export class GameNetworkClient {
     this.ws = ws;
 
     ws.onopen = () => {
-      this.onStatusCb(true);
+      this.wsEverOpened = true;
+      this.onStatusCb(true, '已连接联机服务器');
       while (this.pendingQueue.length > 0) {
         const msg = this.pendingQueue.shift()!;
         this.send(msg);
@@ -51,6 +76,18 @@ export class GameNetworkClient {
     };
 
     ws.onclose = () => {
+      // Static-host fallback: if WS never opened on a non-local static host, switch seamlessly to P2P mode
+      if (!this.wsEverOpened && !this.manualClose && !['localhost', '127.0.0.1'].includes(window.location.hostname)) {
+        this.usingP2P = true;
+        this.ws = null;
+        this.connect();
+        while (this.pendingQueue.length > 0) {
+          const msg = this.pendingQueue.shift()!;
+          this.send(msg);
+        }
+        return;
+      }
+
       this.onStatusCb(false);
       // F-02: Refresh savedAt on disconnect so the 90s reconnect window starts from disconnect time
       this.touchSession();
@@ -65,7 +102,7 @@ export class GameNetworkClient {
   }
 
   private scheduleReconnect(): void {
-    if (this.reconnectTimer) return;
+    if (this.reconnectTimer || this.usingP2P) return;
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;
       this.connect();
@@ -82,6 +119,12 @@ export class GameNetworkClient {
   }
 
   send(msg: C2SMessage): void {
+    if (this.usingP2P) {
+      if (!this.p2p) this.connect();
+      this.p2p?.send(msg);
+      return;
+    }
+
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       this.ws.send(JSON.stringify(msg));
     } else {
@@ -129,5 +172,6 @@ export class GameNetworkClient {
     this.manualClose = true;
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
     this.ws?.close();
+    this.p2p?.dispose();
   }
 }

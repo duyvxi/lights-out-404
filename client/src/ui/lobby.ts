@@ -30,6 +30,7 @@ export class LobbyUI {
   private lobby: RoomLobbySnapshot | null = null;
   private savedSession: SavedSession | null = null;
   private wsConnected = false;
+  private statusLabel = '';
 
   constructor(root: HTMLElement, cb: LobbyCallbacks) {
     this.root = root;
@@ -47,8 +48,9 @@ export class LobbyUI {
     }
   }
 
-  setConnectionStatus(connected: boolean): void {
+  setConnectionStatus(connected: boolean, label?: string): void {
     this.wsConnected = connected;
+    if (label) this.statusLabel = label;
     if (!this.lobby) this.render();
   }
 
@@ -101,7 +103,7 @@ export class LobbyUI {
         <h1 class="game-title">熄灯 404</h1>
         <p class="game-subtitle">
           深夜封锁的大学老宿舍楼 · 3D 复古 VHS 1vN 非对称恐怖追杀 · 阵亡倒戈化作“伥鬼”反杀舍友<br/>
-          联机状态：${this.wsConnected ? '<span style="color:#9ee8a6">● 已连接服务器</span>' : '<span style="color:#f5b942">● 正在连接服务器...</span>'}
+          联机状态：${this.wsConnected ? `<span style="color:#9ee8a6">● ${esc(this.statusLabel || '已连接服务器')}</span>` : `<span style="color:#f5b942">● ${esc(this.statusLabel || '正在连接服务器...')}</span>`}
         </p>
 
         ${

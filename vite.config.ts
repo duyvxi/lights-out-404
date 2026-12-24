@@ -2,6 +2,7 @@ import { defineConfig } from 'vite';
 import path from 'node:path';
 
 export default defineConfig({
+  base: './',
   root: path.resolve(__dirname, 'client'),
   publicDir: false,
   build: {
@@ -13,6 +14,7 @@ export default defineConfig({
       output: {
         manualChunks: {
           three: ['three'],
+          peerjs: ['peerjs'],
         },
       },
     },
