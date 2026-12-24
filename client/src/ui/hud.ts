@@ -1,0 +1,181 @@
+import { GHOST_DEFS, ITEM_DEFS } from '../../../shared/constants.js';
+import { getRoomAt } from '../../../shared/mapData.js';
+import type { GameStateSnapshot } from '../../../shared/protocol.js';
+
+export class HudUI {
+  private phaseBanner = document.getElementById('phase-banner')!;
+  private matchTimer = document.getElementById('match-timer')!;
+  private roomIndicator = document.getElementById('room-indicator')!;
+  private objectiveDetail = document.getElementById('objective-detail')!;
+  private clueBanner = document.getElementById('clue-banner')!;
+  private channelWrap = document.getElementById('channel-bar-wrap')!;
+  private channelLabel = document.getElementById('channel-label')!;
+  private channelFill = document.getElementById('channel-fill')!;
+  private trappedOverlay = document.getElementById('trapped-overlay')!;
+  private trappedCountdown = document.getElementById('trapped-countdown')!;
+  private escapedOverlay = document.getElementById('escaped-overlay')!;
+  private toastStack = document.getElementById('toast-stack')!;
+
+  private survivorBars = document.getElementById('survivor-bars')!;
+  private staminaFill = document.getElementById('stamina-fill')!;
+  private batteryFill = document.getElementById('battery-fill')!;
+  private fuseBadge = document.getElementById('fuse-badge')!;
+  private inventoryBar = document.getElementById('inventory-bar')!;
+  private slot0 = document.getElementById('slot-0') as HTMLButtonElement;
+  private slot1 = document.getElementById('slot-1') as HTMLButtonElement;
+
+  private ghostSkillBar = document.getElementById('ghost-skill-bar')!;
+  private btnAttack = document.getElementById('btn-ghost-attack') as HTMLButtonElement;
+  private btnSkill1 = document.getElementById('btn-ghost-skill1') as HTMLButtonElement;
+  private btnSkill2 = document.getElementById('btn-ghost-skill2') as HTMLButtonElement;
+  private pcHint = document.getElementById('pc-hint')!;
+
+  constructor(callbacks: {
+    onUseItem(slot: number): void;
+    onGhostAttack(): void;
+    onGhostSkill(skill: 1 | 2): void;
+  }) {
+    this.slot0.addEventListener('click', () => callbacks.onUseItem(0));
+    this.slot1.addEventListener('click', () => callbacks.onUseItem(1));
+    this.btnAttack.addEventListener('click', () => callbacks.onGhostAttack());
+    this.btnSkill1.addEventListener('click', () => callbacks.onGhostSkill(1));
+    this.btnSkill2.addEventListener('click', () => callbacks.onGhostSkill(2));
+  }
+
+  pushToast(message: string, level: 'info' | 'warn' | 'danger'): void {
+    const div = document.createElement('div');
+    div.className = `toast-item ${level}`;
+    div.textContent = message;
+    this.toastStack.appendChild(div);
+    while (this.toastStack.children.length > 4) {
+      this.toastStack.removeChild(this.toastStack.firstChild!);
+    }
+    setTimeout(() => {
+      div.remove();
+    }, 4500);
+  }
+
+  update(state: GameStateSnapshot, selfId: string): void {
+    // Match clock
+    const rem = Math.max(0, Math.ceil(state.remainingSec));
+    const mm = String(Math.floor(rem / 60)).padStart(2, '0');
+    const ss = String(rem % 60).padStart(2, '0');
+    this.matchTimer.textContent = `${mm}:${ss}`;
+
+    // Phase banner & objective detail
+    if (state.phase === 'POWER_OUT') {
+      this.phaseBanner.textContent = '阶段一：拉闸通电';
+      this.phaseBanner.classList.remove('danger');
+      this.objectiveDetail.textContent = `修复配电闸 ${state.powerPanelsRepaired}/${state.powerPanelsRequired}（先拾取保险丝）`;
+    } else if (state.phase === 'KEY_HUNT') {
+      this.phaseBanner.textContent = '阶段二：搜寻钥匙与门禁密码';
+      this.phaseBanner.classList.remove('danger');
+      this.objectiveDetail.textContent = `大门钥匙：${state.hasGateKey ? '已找到' : '未找到'} ｜ 门禁密码：${state.hasGatePassword ? '已找到' : '未找到'}`;
+    } else if (state.phase === 'FINAL_ESCAPE') {
+      this.phaseBanner.textContent = state.finalGateOpen
+        ? '阶段三：大铁门已升起！立刻冲出撤离！'
+        : `终局警报：大铁门升起倒计时 ${state.finalGateTimer.toFixed(1)}s`;
+      this.phaseBanner.classList.add('danger');
+      this.objectiveDetail.textContent = state.finalGateOpen
+        ? '目标：穿过 1F 一楼大厅大铁门！'
+        : '全楼红灯爆闪 · 主鬼狂暴加速 · 坚持 30 秒！';
+    }
+
+    if (state.clueHint && state.phase === 'KEY_HUNT') {
+      this.clueBanner.textContent = state.clueHint;
+      this.clueBanner.classList.remove('hidden');
+    } else {
+      this.clueBanner.classList.add('hidden');
+    }
+
+    const me = state.players.find((p) => p.id === selfId);
+    if (!me) return;
+
+    const room = getRoomAt(me.x, me.y, me.z);
+    const floorTag = me.y >= 1.8 ? '2F' : '1F';
+    const roleTag =
+      me.role === 'ghost' && me.ghostType
+        ? `主鬼·${GHOST_DEFS[me.ghostType].name}`
+        : me.status === 'minion'
+          ? '倒戈伥鬼（减速报点）'
+          : me.hidingSpotId
+            ? '躲藏中（按 E 出来）'
+            : '幸存舍友';
+    this.roomIndicator.textContent = `${floorTag} · ${room?.name ?? '楼梯间'} ｜ ${roleTag}`;
+
+    // Trapped / Escaped overlays
+    this.trappedOverlay.classList.toggle('hidden', me.status !== 'trapped');
+    if (me.status === 'trapped') {
+      this.trappedCountdown.textContent = `${me.trappedTimer.toFixed(1)}s 后将彻底阵亡并倒戈化作伥鬼……等待舍友撬门营救！`;
+    }
+    this.escapedOverlay.classList.toggle('hidden', me.status !== 'escaped');
+
+    // Channel progress bar
+    if (me.interactLabel && (me.interactProgress ?? 0) > 0) {
+      this.channelWrap.classList.remove('hidden');
+      this.channelLabel.textContent = me.interactLabel;
+      this.channelFill.style.width = `${Math.min(100, Math.round((me.interactProgress ?? 0) * 100))}%`;
+    } else {
+      this.channelWrap.classList.add('hidden');
+    }
+
+    // Bottom HUD bars depending on role/status
+    const isGhost = me.role === 'ghost';
+    const isMinion = me.status === 'minion';
+
+    this.survivorBars.classList.toggle('hidden', isGhost || isMinion);
+    this.inventoryBar.classList.toggle('hidden', isGhost || isMinion);
+    this.ghostSkillBar.classList.toggle('hidden', !isGhost && !isMinion);
+
+    if (!isGhost && !isMinion) {
+      this.pcHint.textContent =
+        '点击画面锁定视角 · WASD移动 · Shift疾跑 · C蹲伏 · E交互/躲藏 · F手电 · 1/2道具 · X急转180° · ESC解锁鼠标';
+      this.staminaFill.style.width = `${Math.round(me.stamina ?? 100)}%`;
+      this.batteryFill.style.width = `${Math.round(me.battery ?? 100)}%`;
+      this.fuseBadge.classList.toggle('hidden', !me.hasFuse);
+      const inv = me.inventory ?? [];
+      this.slot0.textContent = inv[0] ? `[1] ${ITEM_DEFS[inv[0]].shortName}` : '[1] 空';
+      this.slot1.textContent = inv[1] ? `[2] ${ITEM_DEFS[inv[1]].shortName}` : '[2] 空';
+    } else {
+      this.pcHint.textContent = isGhost
+        ? '点击画面锁定视角 · WASD移动 · 左键/空格抓捕破门 · Q技能1 · R技能2 · E开门 · X急转180° · ESC解锁鼠标'
+        : '点击画面锁定视角 · WASD移动 · 左键/空格纠缠减速并向主鬼报点 · E开门 · X急转180°（注意躲避强光手电）';
+      const atkCd = me.attackCd ?? 0;
+      this.btnAttack.disabled = atkCd > 0;
+      this.btnAttack.textContent = isMinion
+        ? atkCd > 0
+          ? `纠缠 (${atkCd.toFixed(1)}s)`
+          : '[左键] 纠缠报点'
+        : atkCd > 0
+          ? `抓捕 (${atkCd.toFixed(1)}s)`
+          : '[左键] 抓捕/破门';
+
+      this.btnSkill1.classList.toggle('hidden', !isGhost);
+      this.btnSkill2.classList.toggle('hidden', !isGhost);
+
+      if (isGhost && me.ghostType) {
+        const gdef = GHOST_DEFS[me.ghostType];
+        const cd1 = me.skill1Cd ?? 0;
+        const cd2 = me.skill2Cd ?? 0;
+        // F-04: Allow manual cancel button while disguised or invisible
+        const canCancelS1 =
+          (me.ghostType === 'mimic' && Boolean(me.disguiseAsPlayerId)) ||
+          (me.ghostType === 'wraith' && me.invisible);
+        this.btnSkill1.disabled = cd1 > 0 && !canCancelS1;
+        this.btnSkill2.disabled = cd2 > 0;
+        const cancelLabel = me.ghostType === 'mimic' ? '撕皮现形' : '立即现形';
+        this.btnSkill1.textContent = canCancelS1
+          ? `[Q] ${cancelLabel}`
+          : cd1 > 0
+            ? `[Q] ${gdef.skill1.name} (${Math.ceil(cd1)}s)`
+            : `[Q] ${gdef.skill1.name}`;
+        this.btnSkill2.textContent = cd2 > 0 ? `[R] ${gdef.skill2.name} (${Math.ceil(cd2)}s)` : `[R] ${gdef.skill2.name}`;
+
+        const tc1 = document.getElementById('tc-skill1');
+        const tc2 = document.getElementById('tc-skill2');
+        if (tc1) tc1.textContent = canCancelS1 ? cancelLabel : cd1 > 0 ? `${Math.ceil(cd1)}s` : gdef.skill1.name;
+        if (tc2) tc2.textContent = cd2 > 0 ? `${Math.ceil(cd2)}s` : gdef.skill2.name;
+      }
+    }
+  }
+}

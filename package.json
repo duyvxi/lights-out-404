@@ -1,0 +1,32 @@
+{
+  "name": "lights-out-404",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "《熄灯 404》——面向宿舍开黑的跨端 3D 复古 VHS 1vN 非对称恐怖追杀网页游戏",
+  "scripts": {
+    "dev:server": "tsc -p tsconfig.server.json && node dist/server/index.js",
+    "dev:client": "vite",
+    "typecheck": "tsc -p tsconfig.client.json --noEmit && tsc -p tsconfig.server.json --noEmit",
+    "build:client": "vite build",
+    "build:server": "tsc -p tsconfig.server.json",
+    "build": "npm run build:client && npm run build:server",
+    "start": "node dist/server/index.js",
+    "test:unit": "tsc -p tsconfig.server.json && node --test dist/tests/mapAndPhysics.test.js dist/tests/gameEngine.test.js",
+    "test:e2e": "node tests/e2e.smoke.mjs",
+    "test": "npm run build && npm run test:unit && npm run test:e2e"
+  },
+  "dependencies": {
+    "express": "^5.1.0",
+    "three": "^0.174.0",
+    "ws": "^8.18.1"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.1",
+    "@types/node": "^22.13.10",
+    "@types/three": "^0.174.0",
+    "@types/ws": "^8.18.0",
+    "typescript": "^5.8.2",
+    "vite": "^6.2.2"
+  }
+}

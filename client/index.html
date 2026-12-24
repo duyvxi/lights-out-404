@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#050708" />
+    <title>熄灯 404 — 宿舍多人恐怖追杀</title>
+    <link rel="stylesheet" href="/src/styles.css" />
+  </head>
+  <body>
+    <div id="app">
+      <!-- 3D Viewport Layer -->
+      <div id="game-viewport" class="hidden">
+        <canvas id="three-canvas"></canvas>
+        <canvas id="vhs-static-canvas"></canvas>
+        <div id="crt-scanlines"></div>
+        <div id="danger-vignette"></div>
+        <div id="blind-flash"></div>
+        <div id="jumpscare-layer" class="hidden">
+          <canvas id="jumpscare-canvas"></canvas>
+        </div>
+
+        <!-- VHS Top HUD -->
+        <div id="vhs-hud-top">
+          <div class="vhs-rec">
+            <span class="rec-dot"></span>
+            <span id="vhs-timestamp">REC 2004-11-04 02:14:00 · CAM-04</span>
+          </div>
+          <div id="phase-banner" class="phase-banner">阶段一：寻找保险丝并修复配电闸</div>
+          <div id="match-timer" class="match-timer">15:00</div>
+        </div>
+
+        <!-- Objective & Room Tag -->
+        <div id="objective-box">
+          <div id="room-indicator" class="room-indicator">位置：一楼大厅</div>
+          <div id="objective-detail" class="objective-detail">配电闸 0/3</div>
+          <div id="clue-banner" class="clue-banner hidden"></div>
+        </div>
+
+        <!-- Center Crosshair & Interact Progress -->
+        <div id="crosshair"></div>
+        <div id="channel-bar-wrap" class="hidden">
+          <div id="channel-label">正在交互...</div>
+          <div class="channel-track"><div id="channel-fill"></div></div>
+        </div>
+        <div id="trapped-overlay" class="hidden">
+          <div class="trapped-title">你被困在 1F 禁闭小黑屋！</div>
+          <div id="trapped-countdown" class="trapped-sub">60.0s 后将彻底阵亡并倒戈化作伥鬼……</div>
+        </div>
+        <div id="escaped-overlay" class="hidden">
+          <div class="escaped-title">已冲出宿舍大铁门 · 安全逃生</div>
+          <div class="escaped-sub">等待其他舍友撤离或对局结算……</div>
+        </div>
+
+        <!-- Toast Notifications -->
+        <div id="toast-stack"></div>
+
+        <!-- Bottom Status & Slots (PC + Mobile) -->
+        <div id="hud-bottom">
+          <div id="survivor-bars" class="status-bars">
+            <div class="bar-row">
+              <span>体力</span>
+              <div class="bar-track"><div id="stamina-fill" class="bar-fill stamina"></div></div>
+            </div>
+            <div class="bar-row">
+              <span>手电</span>
+              <div class="bar-track"><div id="battery-fill" class="bar-fill battery"></div></div>
+            </div>
+            <div id="fuse-badge" class="fuse-badge hidden">已携带保险丝</div>
+          </div>
+
+          <div id="inventory-bar" class="slot-row">
+            <button id="slot-0" class="slot-btn" data-slot="0">[1] 空</button>
+            <button id="slot-1" class="slot-btn" data-slot="1">[2] 空</button>
+          </div>
+
+          <div id="ghost-skill-bar" class="slot-row hidden">
+            <button id="btn-ghost-attack" class="skill-btn danger">[左键] 抓捕/破门</button>
+            <button id="btn-ghost-skill1" class="skill-btn">[Q] 技能1</button>
+            <button id="btn-ghost-skill2" class="skill-btn">[R] 技能2</button>
+          </div>
+        </div>
+
+        <!-- PC Controls Hint -->
+        <div id="pc-hint">
+          点击画面锁定视角 · WASD移动 · Shift疾跑 · C蹲伏 · E交互/躲藏 · F手电 · 1/2道具 · X急转180° · ESC解锁鼠标
+        </div>
+
+        <!-- Touch Controls Overlay (Mobile / Coarse Pointer) -->
+        <div id="touch-controls" class="hidden">
+          <div id="joystick-zone">
+            <div id="joystick-base">
+              <div id="joystick-knob"></div>
+            </div>
+          </div>
+          <div id="look-zone"></div>
+          <div id="touch-actions">
+            <button id="tc-turn180" class="tc-btn warn">180°回头</button>
+            <button id="tc-interact" class="tc-btn primary">交互/躲藏</button>
+            <button id="tc-flashlight" class="tc-btn">手电</button>
+            <button id="tc-crouch" class="tc-btn">蹲伏</button>
+            <button id="tc-attack" class="tc-btn danger hidden">抓捕/破门</button>
+            <button id="tc-skill1" class="tc-btn accent hidden">技能1</button>
+            <button id="tc-skill2" class="tc-btn accent hidden">技能2</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Lobby Overlay -->
+      <div id="lobby-screen"></div>
+
+      <!-- Summary Overlay -->
+      <div id="summary-screen" class="hidden"></div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

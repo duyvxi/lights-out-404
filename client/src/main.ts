@@ -1,0 +1,222 @@
+import type { GameStateSnapshot, RoomLobbySnapshot, S2CMessage } from '../../shared/protocol.js';
+import { HorrorAudioEngine } from './audioEngine.js';
+import { CrossPlatformControls } from './controls.js';
+import { GameNetworkClient } from './network.js';
+import { DormSceneRenderer } from './sceneBuilder.js';
+import { HudUI } from './ui/hud.js';
+import { LobbyUI } from './ui/lobby.js';
+import { SummaryUI } from './ui/summary.js';
+import { VhsOverlayController } from './vhsOverlay.js';
+
+class LightsOut404App {
+  private viewportEl = document.getElementById('game-viewport')!;
+  private canvasEl = document.getElementById('three-canvas') as HTMLCanvasElement;
+  private lobbyEl = document.getElementById('lobby-screen')!;
+  private summaryEl = document.getElementById('summary-screen')!;
+
+  private network: GameNetworkClient;
+  private audio = new HorrorAudioEngine();
+  private vhs = new VhsOverlayController();
+  private sceneRenderer: DormSceneRenderer | null = null;
+  private controls: CrossPlatformControls;
+  private lobbyUI: LobbyUI;
+  private hudUI: HudUI;
+  private summaryUI: SummaryUI;
+
+  private myPlayerId = '';
+  private currentHostId = '';
+  private currentLobby: RoomLobbySnapshot | null = null;
+  private latestState: GameStateSnapshot | null = null;
+  private inMatch = false;
+  private orientedOnce = false;
+  private lastInputSendAt = 0;
+  private lastSessionTouchAt = 0;
+  private lastFrameAt = performance.now();
+
+  constructor() {
+    this.network = new GameNetworkClient(
+      (msg) => this.handleServerMessage(msg),
+      (connected) => this.lobbyUI.setConnectionStatus(connected),
+    );
+
+    this.controls = new CrossPlatformControls(this.canvasEl, {
+      onInteractPress: () => this.network.send({ type: 'INTERACT_PRESS' }),
+      onToggleFlashlight: () => this.network.send({ type: 'TOGGLE_FLASHLIGHT' }),
+      onUseItem: (slot) => this.network.send({ type: 'USE_ITEM', slotIndex: slot }),
+      onGhostAttack: () => this.network.send({ type: 'GHOST_ATTACK' }),
+      onGhostSkill: (skill) => this.network.send({ type: 'GHOST_SKILL', skillIndex: skill }),
+      onUserGesture: () => this.audio.unlock(),
+    });
+
+    this.lobbyUI = new LobbyUI(this.lobbyEl, {
+      onCreateRoom: (nickname) => this.network.send({ type: 'CREATE_ROOM', nickname }),
+      onJoinRoom: (roomCode, nickname, reconnectToken) =>
+        this.network.send({ type: 'JOIN_ROOM', roomCode, nickname, reconnectToken }),
+      onLeaveRoom: () => {
+        this.network.send({ type: 'LEAVE_ROOM' });
+        this.network.clearSavedSession();
+        this.currentLobby = null;
+        this.lobbyUI.setSavedSession(null);
+        this.lobbyUI.setLobbyState(null);
+      },
+      onToggleReady: (ready) => this.network.send({ type: 'SET_READY', ready }),
+      onUpdateSettings: (settings) => this.network.send({ type: 'UPDATE_SETTINGS', settings }),
+      onSelectGhost: (ghostType) => this.network.send({ type: 'SELECT_GHOST', ghostType }),
+      onStartGame: () => this.network.send({ type: 'START_GAME' }),
+      onUserGesture: () => this.audio.unlock(),
+    });
+
+    this.hudUI = new HudUI({
+      onUseItem: (slot) => this.network.send({ type: 'USE_ITEM', slotIndex: slot }),
+      onGhostAttack: () => this.network.send({ type: 'GHOST_ATTACK' }),
+      onGhostSkill: (skill) => this.network.send({ type: 'GHOST_SKILL', skillIndex: skill }),
+    });
+
+    this.summaryUI = new SummaryUI(this.summaryEl, () => {
+      this.network.send({ type: 'RETURN_TO_LOBBY' });
+    });
+
+    this.lobbyUI.setSavedSession(this.network.loadSavedSession());
+    this.lobbyUI.show();
+    this.network.connect();
+    requestAnimationFrame((t) => this.loop(t));
+  }
+
+  private ensureRenderer(): DormSceneRenderer {
+    if (!this.sceneRenderer) {
+      this.sceneRenderer = new DormSceneRenderer(this.canvasEl);
+    }
+    return this.sceneRenderer;
+  }
+
+  private handleServerMessage(msg: S2CMessage): void {
+    switch (msg.type) {
+      case 'LOBBY_STATE': {
+        this.currentLobby = msg.lobby;
+        this.myPlayerId = msg.lobby.myPlayerId;
+        this.currentHostId = msg.lobby.players.find((p) => p.isHost)?.id ?? '';
+        const me = msg.lobby.players.find((p) => p.id === this.myPlayerId);
+        if (me) {
+          this.network.saveSession(msg.lobby.roomCode, me.nickname, msg.lobby.myReconnectToken);
+        }
+        this.inMatch = false;
+        this.latestState = null;
+        this.vhs.clearScare();
+        this.controls.setActive(false);
+        this.viewportEl.classList.add('hidden');
+        this.summaryUI.hide();
+        this.lobbyUI.setLobbyState(msg.lobby);
+        this.lobbyUI.show();
+        break;
+      }
+
+      case 'GAME_START': {
+        this.myPlayerId = msg.myPlayerId;
+        this.currentHostId = msg.hostId;
+        this.network.touchSession();
+        this.inMatch = true;
+        this.orientedOnce = false;
+        this.lobbyUI.hide();
+        this.summaryUI.hide();
+        this.viewportEl.classList.remove('hidden');
+        this.ensureRenderer().resize();
+        this.controls.setActive(true);
+        this.audio.unlock();
+        break;
+      }
+
+      case 'GAME_STATE': {
+        this.latestState = msg.state;
+        if (msg.state.hostId) {
+          this.currentHostId = msg.state.hostId;
+        }
+        const me = msg.state.players.find((p) => p.id === this.myPlayerId);
+        if (me) {
+          if (!this.orientedOnce) {
+            this.controls.syncOrientationFromServer(me.yaw, me.pitch);
+            this.orientedOnce = true;
+          }
+          this.controls.setRoleMode(me.role === 'ghost', me.status === 'minion');
+          this.audio.updateListener(me.x, me.y, me.z, this.controls.yaw);
+        }
+        this.audio.processSoundPulses(msg.state.soundPulses);
+        this.hudUI.update(msg.state, this.myPlayerId);
+        break;
+      }
+
+      case 'JUMPSCARE': {
+        this.vhs.triggerJumpscare(msg.payload);
+        this.audio.playJumpscareScreech();
+        break;
+      }
+
+      case 'TOAST': {
+        this.hudUI.pushToast(msg.message, msg.level);
+        break;
+      }
+
+      case 'GAME_OVER': {
+        this.currentHostId = msg.hostId;
+        this.inMatch = false;
+        this.vhs.clearScare();
+        this.controls.setActive(false);
+        this.summaryUI.show(msg.summary, this.currentHostId === this.myPlayerId);
+        break;
+      }
+
+      case 'ERROR': {
+        if (!this.inMatch) {
+          this.lobbyUI.setError(msg.message);
+        } else {
+          this.hudUI.pushToast(msg.message, 'danger');
+        }
+        break;
+      }
+    }
+  }
+
+  private loop(now: number): void {
+    const dt = Math.min(0.1, (now - this.lastFrameAt) / 1000);
+    this.lastFrameAt = now;
+
+    if (this.inMatch && this.latestState) {
+      // Send player input at 20Hz
+      if (now - this.lastInputSendAt >= 50) {
+        this.lastInputSendAt = now;
+        const inp = this.controls.getSnapshot();
+        this.network.send({
+          type: 'PLAYER_INPUT',
+          ...inp,
+        });
+      }
+
+      // F-02: Periodically refresh savedAt during active match so browser refresh after >90s still offers reconnect
+      if (now - this.lastSessionTouchAt >= 10_000) {
+        this.lastSessionTouchAt = now;
+        this.network.touchSession();
+      }
+
+      const renderer = this.ensureRenderer();
+      renderer.syncAndRender(this.latestState, this.myPlayerId, this.controls.yaw, this.controls.pitch, now / 1000);
+
+      this.vhs.update(
+        this.latestState.elapsedSec,
+        this.latestState.myVhsInterference,
+        this.latestState.myHeartbeatIntensity,
+        this.latestState.myBlindTimer,
+        this.latestState.phase === 'FINAL_ESCAPE',
+        this.latestState.activeHorrorEvent,
+      );
+      this.audio.updateHeartbeatAndAlarm(
+        dt,
+        this.latestState.myHeartbeatIntensity,
+        this.latestState.phase === 'FINAL_ESCAPE' && !this.latestState.finalGateOpen,
+        this.latestState.activeHorrorEvent,
+      );
+    }
+
+    requestAnimationFrame((t) => this.loop(t));
+  }
+}
+
+new LightsOut404App();
