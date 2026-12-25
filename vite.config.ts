@@ -11,6 +11,10 @@ export default defineConfig({
     sourcemap: false,
     target: 'es2022',
     rollupOptions: {
+      input: {
+        main: path.resolve(__dirname, 'client/index.html'),
+        monsters: path.resolve(__dirname, 'client/monsters.html'),
+      },
       output: {
         manualChunks: {
           three: ['three'],

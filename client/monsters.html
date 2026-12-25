@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#0b0e14" />
+    <title>熄灯 404 · 3D 怪物与角色检视展厅</title>
+    <link rel="stylesheet" href="./src/monstersShowcase.css" />
+  </head>
+  <body>
+    <div id="showcase-app">
+      <!-- 3D Viewport Stage -->
+      <main id="showcase-stage">
+        <canvas id="showcase-canvas"></canvas>
+        <div id="showcase-scanlines" aria-hidden="true"></div>
+
+        <!-- Top Floating Header -->
+        <header id="showcase-topbar">
+          <div class="topbar-left">
+            <a class="back-link" href="./index.html" title="返回主游戏大厅">← 返回游戏</a>
+            <div class="title-block">
+              <span class="rec-dot"></span>
+              <span class="topbar-title">熄灯 404 · 3D 建模检视台</span>
+            </div>
+          </div>
+          <div class="topbar-right">
+            <span id="render-stats-badge" class="stats-badge">PS1 清晰 · --×--</span>
+            <button id="btn-toggle-drawer" class="drawer-toggle-btn" type="button">收起面板</button>
+          </div>
+        </header>
+
+        <!-- Bottom-Left Gesture Hint -->
+        <div id="stage-hint" class="stage-hint">
+          单指/鼠标拖拽 360° 旋转 · 双指/滚轮缩放 · 绕到背后可看脊椎与背包
+        </div>
+      </main>
+
+      <!-- Collapsible Control & Dossier Drawer -->
+      <aside id="showcase-controls" aria-label="模型检视控制台">
+        <section class="ctrl-section">
+          <div class="section-head">
+            <span class="section-label">1. 选择角色 / 身高对比</span>
+            <span id="mesh-count-pill" class="meta-pill">-- 部件</span>
+          </div>
+          <div id="character-grid" class="chip-grid"></div>
+        </section>
+
+        <section id="dossier-card" class="ctrl-section dossier-card">
+          <div class="dossier-header">
+            <div>
+              <h2 id="dossier-name" class="dossier-name">断电宿管</h2>
+              <div id="dossier-en" class="dossier-en">THE WARDEN</div>
+            </div>
+            <div class="dossier-badges">
+              <span id="dossier-role" class="role-badge">主鬼</span>
+              <span id="dossier-height" class="height-badge">2.15m</span>
+            </div>
+          </div>
+          <p id="dossier-summary" class="dossier-summary"></p>
+          <ul id="dossier-features" class="dossier-features"></ul>
+        </section>
+
+        <section class="ctrl-section">
+          <div class="section-head">
+            <span class="section-label">2. 骨骼动作演示</span>
+            <span id="skill-name-hint" class="meta-pill">技能</span>
+          </div>
+          <div id="pose-grid" class="pose-grid"></div>
+          <button id="btn-mimic-morph" class="mimic-morph-btn hidden" type="button">
+            🎭 切换：当前【撕皮真身】→ 点击伪装成舍友
+          </button>
+        </section>
+
+        <section class="ctrl-section">
+          <div class="section-head">
+            <span class="section-label">3. 光照与手电实测</span>
+          </div>
+          <div class="toggle-row">
+            <button id="btn-light-dusk" class="toggle-btn active" type="button">🌙 实战暮色 + 手电</button>
+            <button id="btn-light-studio" class="toggle-btn" type="button">💡 棚拍亮灯查细节</button>
+          </div>
+          <div class="toggle-row mt-6">
+            <button id="btn-flashlight-toggle" class="action-btn active" type="button">🔦 手电筒：开启</button>
+            <button id="btn-autorotate-toggle" class="action-btn" type="button">🔄 慢速自转：关</button>
+          </div>
+        </section>
+
+        <section class="ctrl-section">
+          <div class="section-head">
+            <span class="section-label">4. 清晰度直出对比</span>
+          </div>
+          <div class="toggle-row">
+            <button id="btn-fidelity-crisp" class="toggle-btn active" type="button">✨ PS1 清晰像素 (0.95×)</button>
+            <button id="btn-fidelity-legacy" class="toggle-btn" type="button">📺 旧版模糊 (0.62×)</button>
+          </div>
+          <div class="toggle-row mt-6">
+            <button id="btn-reset-camera" class="action-btn" type="button">↺ 重置正视角</button>
+            <button id="btn-back-view" class="action-btn" type="button">👁 看背面细节</button>
+          </div>
+        </section>
+      </aside>
+    </div>
+
+    <script type="module" src="./src/monstersShowcase.ts"></script>
+  </body>
+</html>
