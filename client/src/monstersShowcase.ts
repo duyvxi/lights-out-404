@@ -419,9 +419,9 @@ class MonsterShowcaseApp {
       this.dossierName.textContent = '全员身高与体格对照';
       this.dossierEn.textContent = 'ALL 6 ENTITIES · SCALE LINEUP';
       this.dossierRole.textContent = '6 角色同屏';
-      this.dossierHeight.textContent = '1.72m ~ 2.15m';
+      this.dossierHeight.textContent = '1.72m ~ 2.08m';
       this.dossierSummary.textContent =
-        '从左到右依次为：断电宿管(2.15m)、404伪人(2.05m)、水房怨灵(1.88m浮空)、听声盲魔(1.92m弓背)、新版幸存者(1.72m)、伥鬼(1.72m)。';
+        '从左到右依次为：断电宿管(2.08m尸僵老宿管)、404伪人(2.05m)、水房怨灵(1.74m光脚湿发僵笑)、听声盲魔(1.94m无眼畸变校服)、新版幸存者(1.72m)、伥鬼(1.72m熟人替身)。';
       this.dossierFeatures.innerHTML = [
         '背景标尺墙已精确标定 0.5m / 1.0m / 1.5m / 1.72m 人类基准 / 2.0m / 2.5m',
         '可拖拽旋转对比 4 大怪物相对于 1.72m 幸存者的压迫体型与剪影辨识度',

@@ -26,9 +26,12 @@ test('AC-47 / AC-52: Character catalog covers all 6 distinct archetypes with val
     assert.ok(entry.defaultCameraDist >= 2.4 && entry.defaultCameraDist <= 4.5);
   }
 
-  // Tall horror silhouettes tower clearly above the 1.72m survivor baseline
-  assert.ok(CHARACTER_CATALOG.warden.heightMeters > CHARACTER_CATALOG.survivor.heightMeters + 0.35);
+  // Tall horror silhouettes tower clearly above the 1.72m survivor baseline, while grounded Wraith/Minion stay eerie human scale
+  assert.ok(CHARACTER_CATALOG.warden.heightMeters > CHARACTER_CATALOG.survivor.heightMeters + 0.3);
   assert.ok(CHARACTER_CATALOG.mimic.heightMeters > CHARACTER_CATALOG.survivor.heightMeters + 0.25);
+  assert.ok(CHARACTER_CATALOG.blind.heightMeters > CHARACTER_CATALOG.survivor.heightMeters + 0.18);
+  assert.ok(CHARACTER_CATALOG.wraith.heightMeters >= 1.72 && CHARACTER_CATALOG.wraith.heightMeters <= 1.8);
+  assert.equal(CHARACTER_CATALOG.minion.heightMeters, CHARACTER_CATALOG.survivor.heightMeters);
 });
 
 test('AC-50 / AC-52: Orbit camera clamp keeps polar angles safe and wraps azimuth', () => {
