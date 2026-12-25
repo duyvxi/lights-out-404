@@ -16,6 +16,8 @@ export class HudUI {
   private trappedCountdown = document.getElementById('trapped-countdown')!;
   private escapedOverlay = document.getElementById('escaped-overlay')!;
   private toastStack = document.getElementById('toast-stack')!;
+  private pickupBanner = document.getElementById('pickup-purpose-banner');
+  private crosshairEl = document.getElementById('crosshair');
 
   private survivorBars = document.getElementById('survivor-bars')!;
   private staminaLabel = document.getElementById('stamina-label');
@@ -34,16 +36,35 @@ export class HudUI {
   private btnSkill2 = document.getElementById('btn-ghost-skill2') as HTMLButtonElement;
   private pcHint = document.getElementById('pc-hint')!;
 
+  private armedPistolSlot: number | null = null;
+  private pickupHintTimer: ReturnType<typeof setTimeout> | null = null;
+  private hitConfirmTimer: ReturnType<typeof setTimeout> | null = null;
+
   constructor(callbacks: {
     onUseItem(slot: number): void;
     onGhostAttack(): void;
     onGhostSkill(skill: 1 | 2): void;
   }) {
-    this.slot0.addEventListener('click', () => callbacks.onUseItem(0));
-    this.slot1.addEventListener('click', () => callbacks.onUseItem(1));
-    this.btnAttack.addEventListener('click', () => callbacks.onGhostAttack());
-    this.btnSkill1.addEventListener('click', () => callbacks.onGhostSkill(1));
-    this.btnSkill2.addEventListener('click', () => callbacks.onGhostSkill(2));
+    this.slot0.addEventListener('click', () => {
+      callbacks.onUseItem(0);
+      this.slot0.blur();
+    });
+    this.slot1.addEventListener('click', () => {
+      callbacks.onUseItem(1);
+      this.slot1.blur();
+    });
+    this.btnAttack.addEventListener('click', () => {
+      callbacks.onGhostAttack();
+      this.btnAttack.blur();
+    });
+    this.btnSkill1.addEventListener('click', () => {
+      callbacks.onGhostSkill(1);
+      this.btnSkill1.blur();
+    });
+    this.btnSkill2.addEventListener('click', () => {
+      callbacks.onGhostSkill(2);
+      this.btnSkill2.blur();
+    });
   }
 
   pushToast(message: string, level: 'info' | 'warn' | 'danger'): void {
@@ -57,6 +78,62 @@ export class HudUI {
     setTimeout(() => {
       div.remove();
     }, 4500);
+  }
+
+  /**
+   * AC-80: Displays a 5-second smooth fade-in / fade-out item or objective purpose hint at the bottom of the screen.
+   * Consecutive pickups cleanly replace the message and restart the 5-second timer.
+   */
+  showPickupHint(itemName: string, description: string): void {
+    if (!this.pickupBanner) return;
+    if (this.pickupHintTimer) {
+      clearTimeout(this.pickupHintTimer);
+      this.pickupHintTimer = null;
+    }
+    this.pickupBanner.textContent = `【${itemName}】${description}`;
+    this.pickupBanner.setAttribute('data-item-name', itemName);
+    this.pickupBanner.setAttribute('data-active', 'true');
+    this.pickupBanner.classList.remove('hidden', 'showing');
+    // Force reflow so rapid consecutive pickups replay the 5s fade-in/out cleanly
+    void this.pickupBanner.offsetWidth;
+    this.pickupBanner.classList.add('showing');
+    this.pickupHintTimer = setTimeout(() => {
+      this.clearPickupHint();
+    }, 5000);
+  }
+
+  clearPickupHint(): void {
+    if (this.pickupHintTimer) {
+      clearTimeout(this.pickupHintTimer);
+      this.pickupHintTimer = null;
+    }
+    if (!this.pickupBanner) return;
+    this.pickupBanner.classList.remove('showing');
+    this.pickupBanner.classList.add('hidden');
+    this.pickupBanner.setAttribute('data-active', 'false');
+  }
+
+  setPistolArmedSlot(slotIndex: number | null): void {
+    this.armedPistolSlot = slotIndex;
+    const isArmed = slotIndex !== null;
+    this.crosshairEl?.classList.toggle('pistol-aim', isArmed);
+    this.slot0.classList.toggle('armed', slotIndex === 0);
+    this.slot1.classList.toggle('armed', slotIndex === 1);
+    this.tcSlot0?.classList.toggle('armed', slotIndex === 0);
+    this.tcSlot1?.classList.toggle('armed', slotIndex === 1);
+  }
+
+  flashCrosshairHit(): void {
+    if (!this.crosshairEl) return;
+    if (this.hitConfirmTimer) {
+      clearTimeout(this.hitConfirmTimer);
+      this.hitConfirmTimer = null;
+    }
+    this.crosshairEl.classList.add('hit-confirm');
+    this.hitConfirmTimer = setTimeout(() => {
+      this.crosshairEl?.classList.remove('hit-confirm');
+      this.hitConfirmTimer = null;
+    }, 360);
   }
 
   update(state: GameStateSnapshot, selfId: string): void {
@@ -143,7 +220,9 @@ export class HudUI {
 
     if (!isGhost && !isMinion) {
       this.pcHint.textContent =
-        '点击画面锁定视角 · WASD移动 · Shift疾跑 · C蹲伏 · E交互/躲藏 · F手电 · 1/2道具 · X急转180° · ESC解锁鼠标';
+        this.armedPistolSlot !== null
+          ? '【手枪举枪瞄准中】左键 / 空格 向鬼开火（一次性）· 再按 1/2 收枪 · WASD移动 · Shift疾跑 · F手电'
+          : '点击画面锁定视角 · WASD移动 · Shift疾跑 · C蹲伏 · E交互/躲藏 · F手电 · 1/2道具 · X急转180° · ESC解锁鼠标';
       this.staminaFill.style.width = `${Math.round(me.stamina ?? 100)}%`;
       const exhausted = Boolean(me.staminaExhausted);
       this.staminaFill.classList.toggle('exhausted', exhausted);
@@ -154,8 +233,14 @@ export class HudUI {
       this.batteryFill.style.width = `${Math.round(me.battery ?? 100)}%`;
       this.fuseBadge.classList.toggle('hidden', !me.hasFuse);
       const inv = me.inventory ?? [];
-      const text0 = inv[0] ? `[1] ${ITEM_DEFS[inv[0]].shortName}` : '[1] 空';
-      const text1 = inv[1] ? `[2] ${ITEM_DEFS[inv[1]].shortName}` : '[2] 空';
+      const fmtSlot = (idx: number) => {
+        const it = inv[idx];
+        if (!it) return `[${idx + 1}] 空`;
+        const short = ITEM_DEFS[it].shortName;
+        return this.armedPistolSlot === idx && it === 'pistol' ? `[${idx + 1}] ${short}·瞄准` : `[${idx + 1}] ${short}`;
+      };
+      const text0 = fmtSlot(0);
+      const text1 = fmtSlot(1);
       this.slot0.textContent = text0;
       this.slot1.textContent = text1;
       if (this.tcSlot0) this.tcSlot0.textContent = text0;

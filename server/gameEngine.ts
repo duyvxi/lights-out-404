@@ -1,7 +1,4 @@
 import {
-  ALARM_ACTIVE_SEC,
-  ALARM_DELAY_SEC,
-  ALARM_THROW_DIST,
   BATTERY_DRAIN_PER_SEC,
   BATTERY_MAX,
   BATTERY_RESTORE_AMOUNT,
@@ -30,6 +27,13 @@ import {
   MINION_MARK_DURATION,
   MINION_SLOW_DURATION,
   MINION_SLOW_MULT,
+  OBJECTIVE_PICKUP_HINTS,
+  PISTOL_AIM_TOLERANCE_DEG,
+  PISTOL_CLOSE_RANGE,
+  PISTOL_CLOSE_TOLERANCE_DEG,
+  PISTOL_RANGE,
+  PISTOL_SOUND_RADIUS,
+  PISTOL_STUN_DURATION,
   PLAYER_EYE_HEIGHT,
   RESCUE_DURATION,
   SPECTRAL_NODE_COOLDOWN,
@@ -151,19 +155,12 @@ export interface DecoyEmitter {
   nextPulseIn: number;
 }
 
-export interface ThrownAlarm {
-  x: number;
-  y: number;
-  z: number;
-  armTimer: number;
-  activeTimer: number;
-  nextPulseIn: number;
-}
-
 export interface EngineCallbacks {
   onToast(playerId: string | null, message: string, level: 'info' | 'warn' | 'danger'): void;
   onJumpscare(playerId: string, payload: JumpscarePayload): void;
   onGameOver(summary: MatchSummaryPayload): void;
+  onPickupHint?(playerId: string, itemName: string, description: string): void;
+  onPistolFeedback?(playerId: string, hit: boolean): void;
 }
 
 export interface MatchParticipantInit {
@@ -177,8 +174,8 @@ export interface MatchParticipantInit {
 const BASE_ITEM_POOL: ItemType[] = [
   'flash_bulb',
   'flash_bulb',
-  'alarm_clock',
-  'alarm_clock',
+  'pistol',
+  'pistol',
   'energy_drink',
   'energy_drink',
   'energy_drink',
@@ -234,7 +231,6 @@ export class GameEngine implements DoorStateLookup {
   pickups = new Map<string, WorldPickupSnapshot>();
   soundPulses: SoundPulseSnapshot[] = [];
   decoyEmitters: DecoyEmitter[] = [];
-  thrownAlarms: ThrownAlarm[] = [];
   lastLoudSound: { x: number; y: number; z: number; atSec: number } | null = null;
 
   private pulseIdCounter = 0;
@@ -481,7 +477,7 @@ export class GameEngine implements DoorStateLookup {
       z,
       kind,
       radius: scaledRadius,
-      ttl: kind === 'alarm' || kind === 'fuse' || kind === 'gate' || kind === 'spectral_warp' ? 4.2 : 2.2,
+      ttl: kind === 'gunshot' || kind === 'fuse' || kind === 'gate' || kind === 'spectral_warp' ? 4.2 : 2.2,
       visibleToGhost,
     });
     if (visibleToGhost) {
@@ -553,6 +549,7 @@ export class GameEngine implements DoorStateLookup {
 
     // Main Ghost: check 6 Spectral Nodes cross-zone warp first on big campus, then open closed door
     if (p.role === 'ghost' || p.status === 'minion') {
+      if (p.stunnedTimer > 0) return;
       if (p.role === 'ghost' && this.map.spectralNodes.length > 1) {
         let nearIdx = -1;
         let bestD = SPECTRAL_NODE_RANGE;
@@ -732,6 +729,7 @@ export class GameEngine implements DoorStateLookup {
         bestPickup.taken = true;
         p.hasFuse = true;
         this.sendToastTo(p.id, '拾取【备用保险丝】，请前往发红光的配电闸拉闸通电！', 'info');
+        this.callbacks.onPickupHint?.(p.id, OBJECTIVE_PICKUP_HINTS.fuse.name, OBJECTIVE_PICKUP_HINTS.fuse.description);
         return;
       }
       if (bestPickup.kind === 'key') {
@@ -739,6 +737,7 @@ export class GameEngine implements DoorStateLookup {
         this.hasGateKey = true;
         this.refreshClueHint();
         this.broadcastToast(`【${p.nickname}】找到了宿管大门钥匙（团队共享）！`, 'info');
+        this.callbacks.onPickupHint?.(p.id, OBJECTIVE_PICKUP_HINTS.key.name, OBJECTIVE_PICKUP_HINTS.key.description);
         return;
       }
       if (bestPickup.kind === 'password') {
@@ -746,6 +745,11 @@ export class GameEngine implements DoorStateLookup {
         this.hasGatePassword = true;
         this.refreshClueHint();
         this.broadcastToast(`【${p.nickname}】破译了门禁密码纸条（团队共享）！`, 'info');
+        this.callbacks.onPickupHint?.(
+          p.id,
+          OBJECTIVE_PICKUP_HINTS.password.name,
+          OBJECTIVE_PICKUP_HINTS.password.description,
+        );
         return;
       }
       if (bestPickup.kind === 'item' && bestPickup.itemType) {
@@ -755,7 +759,9 @@ export class GameEngine implements DoorStateLookup {
         }
         bestPickup.taken = true;
         p.inventory.push(bestPickup.itemType);
-        this.sendToastTo(p.id, `获得道具【${ITEM_DEFS[bestPickup.itemType].name}】`, 'info');
+        const def = ITEM_DEFS[bestPickup.itemType];
+        this.sendToastTo(p.id, `获得道具【${def.name}】`, 'info');
+        this.callbacks.onPickupHint?.(p.id, def.name, def.description);
         return;
       }
     }
@@ -880,31 +886,8 @@ export class GameEngine implements DoorStateLookup {
         return true;
       }
 
-      case 'alarm_clock': {
-        p.inventory.splice(slotIndex, 1);
-        const dirX = -Math.sin(p.yaw);
-        const dirZ = -Math.cos(p.yaw);
-        const landing = moveWithCollision(
-          p.x,
-          p.y,
-          p.z,
-          dirX * ALARM_THROW_DIST,
-          dirZ * ALARM_THROW_DIST,
-          this,
-          this.finalGateOpen,
-          0.25,
-          this.map,
-        );
-        this.thrownAlarms.push({
-          x: landing.x,
-          y: landing.y,
-          z: landing.z,
-          armTimer: ALARM_DELAY_SEC,
-          activeTimer: ALARM_ACTIVE_SEC,
-          nextPulseIn: 0,
-        });
-        this.sendToastTo(p.id, '已扔出闹钟/摔炮，2 秒后响起引怪！', 'info');
-        return true;
+      case 'pistol': {
+        return this.handleFirePistol(playerId, slotIndex, p.yaw, p.pitch);
       }
 
       case 'energy_drink': {
@@ -948,6 +931,109 @@ export class GameEngine implements DoorStateLookup {
         return true;
       }
     }
+  }
+
+  /**
+   * AC-78 / AC-79 / WL-19:
+   * One-time consumable pistol shot along the shooter's 3D sight ray (22m range, wall/closed-door LOS checked).
+   * Always consumes the pistol and emits a loud gunshot pulse; hitting the Main Ghost or a Minion stuns & blinds
+   * them for 10 seconds and strips Mimic disguise / Wraith invisibility.
+   */
+  handleFirePistol(playerId: string, slotIndex: number, aimYaw?: number, aimPitch?: number): boolean {
+    const p = this.players.get(playerId);
+    if (!p || this.ended || p.role !== 'survivor' || p.status !== 'alive' || p.hidingSpotId) return false;
+    if (slotIndex < 0 || slotIndex >= p.inventory.length) return false;
+    if (p.inventory[slotIndex] !== 'pistol') return false;
+
+    const yaw = typeof aimYaw === 'number' && Number.isFinite(aimYaw) ? aimYaw : p.yaw;
+    const pitch =
+      typeof aimPitch === 'number' && Number.isFinite(aimPitch)
+        ? Math.max(-1.45, Math.min(1.45, aimPitch))
+        : p.pitch;
+
+    // One-time consumable: always consumed upon pulling the trigger
+    p.inventory.splice(slotIndex, 1);
+    this.emitSoundPulse(p.x, p.y, p.z, 'gunshot', PISTOL_SOUND_RADIUS, true);
+
+    const cosP = Math.cos(pitch);
+    const rayX = -Math.sin(yaw) * cosP;
+    const rayY = Math.sin(pitch);
+    const rayZ = -Math.cos(yaw) * cosP;
+    const shooterEye = p.crouching ? CROUCH_EYE_HEIGHT : PLAYER_EYE_HEIGHT;
+    const eyeY = p.y + shooterEye;
+
+    let bestTarget: InternalPlayer | null = null;
+    let bestDist = PISTOL_RANGE + 0.01;
+
+    for (const target of this.players.values()) {
+      if (target.role !== 'ghost' && target.status !== 'minion') continue;
+      // Check torso (1.15m) and head (1.6m) reference points and use the tighter alignment
+      let bestDot = -1;
+      let targetDist = Infinity;
+      for (const hOff of [1.15, 1.55]) {
+        const dx = target.x - p.x;
+        const dy = target.y + hOff - eyeY;
+        const dz = target.z - p.z;
+        const dist = Math.hypot(dx, dy, dz);
+        if (dist > PISTOL_RANGE) continue;
+        const dot = dist < 1e-4 ? 1 : (dx * rayX + dy * rayY + dz * rayZ) / dist;
+        if (dot > bestDot) {
+          bestDot = dot;
+          targetDist = dist;
+        }
+      }
+      if (targetDist > PISTOL_RANGE || targetDist >= bestDist) continue;
+
+      const tolDeg = targetDist <= PISTOL_CLOSE_RANGE ? PISTOL_CLOSE_TOLERANCE_DEG : PISTOL_AIM_TOLERANCE_DEG;
+      const minCos = Math.cos((tolDeg * Math.PI) / 180);
+      if (bestDot < minCos) continue;
+
+      if (
+        !hasLineOfSight(
+          p.x,
+          p.y,
+          p.z,
+          target.x,
+          target.y,
+          target.z,
+          this,
+          this.map,
+          shooterEye,
+          1.35,
+        )
+      ) {
+        continue;
+      }
+
+      bestDist = targetDist;
+      bestTarget = target;
+    }
+
+    if (bestTarget) {
+      bestTarget.stunnedTimer = Math.max(bestTarget.stunnedTimer, PISTOL_STUN_DURATION);
+      bestTarget.blindChargeTimer = 0;
+      if (bestTarget.role === 'ghost') {
+        if (bestTarget.disguiseAsPlayerId) {
+          this.revealMimic(bestTarget, false);
+        }
+        if (bestTarget.invisible) {
+          bestTarget.invisible = false;
+          bestTarget.invisibleTimer = 0;
+          bestTarget.postRevealDelay = 1.0;
+        }
+        this.sendToastTo(bestTarget.id, `你被一次性手枪击中，僵直致盲 ${PISTOL_STUN_DURATION} 秒！`, 'danger');
+        this.sendToastTo(p.id, `枪击命中主鬼！已令其僵直 ${PISTOL_STUN_DURATION} 秒，快跑！`, 'info');
+      } else {
+        this.sendToastTo(bestTarget.id, `你被一次性手枪击中，僵直致盲 ${PISTOL_STUN_DURATION} 秒！`, 'danger');
+        this.sendToastTo(p.id, `枪击命中伥鬼！已令其僵直 ${PISTOL_STUN_DURATION} 秒！`, 'info');
+      }
+      this.callbacks.onPistolFeedback?.(p.id, true);
+    } else {
+      this.sendToastTo(p.id, '手枪开火未命中！枪声已惊动厉鬼，快转移！', 'warn');
+      this.callbacks.onPistolFeedback?.(p.id, false);
+    }
+
+    return true;
   }
 
   handleGhostSkill(playerId: string, skillIndex: 1 | 2): boolean {
@@ -1225,7 +1311,7 @@ export class GameEngine implements DoorStateLookup {
       this.wardenBlackoutSec = Math.max(0, this.wardenBlackoutSec - dt);
     }
     this.updateHorrorEvents(dt);
-    this.updateDecoysAndAlarms(dt);
+    this.updateDecoys(dt);
 
     for (let i = this.soundPulses.length - 1; i >= 0; i--) {
       this.soundPulses[i].ttl -= dt;
@@ -1284,7 +1370,7 @@ export class GameEngine implements DoorStateLookup {
     }
   }
 
-  private updateDecoysAndAlarms(dt: number): void {
+  private updateDecoys(dt: number): void {
     for (let i = this.decoyEmitters.length - 1; i >= 0; i--) {
       const d = this.decoyEmitters[i];
       d.remainingSec -= dt;
@@ -1294,21 +1380,6 @@ export class GameEngine implements DoorStateLookup {
         this.emitSoundPulse(d.x, d.y, d.z, 'decoy', 20, false);
       }
       if (d.remainingSec <= 0) this.decoyEmitters.splice(i, 1);
-    }
-
-    for (let i = this.thrownAlarms.length - 1; i >= 0; i--) {
-      const a = this.thrownAlarms[i];
-      if (a.armTimer > 0) {
-        a.armTimer -= dt;
-        continue;
-      }
-      a.activeTimer -= dt;
-      a.nextPulseIn -= dt;
-      if (a.nextPulseIn <= 0) {
-        a.nextPulseIn = 1.1;
-        this.emitSoundPulse(a.x, a.y, a.z, 'alarm', 34, true);
-      }
-      if (a.activeTimer <= 0) this.thrownAlarms.splice(i, 1);
     }
   }
 

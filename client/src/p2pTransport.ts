@@ -427,6 +427,10 @@ export class BrowserP2PTransport {
         this.hostEngine?.handleUseItem(playerId, msg.slotIndex);
         break;
 
+      case 'FIRE_PISTOL':
+        this.hostEngine?.handleFirePistol(playerId, msg.slotIndex, msg.yaw, msg.pitch);
+        break;
+
       case 'GHOST_ATTACK':
         this.hostEngine?.handleGhostAttack(playerId);
         break;
@@ -502,6 +506,14 @@ export class BrowserP2PTransport {
         onJumpscare: (playerId, payload) => {
           const m = this.hostMembers.get(playerId);
           if (m) this.sendToMember(m, { type: 'JUMPSCARE', payload });
+        },
+        onPickupHint: (playerId, itemName, description) => {
+          const m = this.hostMembers.get(playerId);
+          if (m) this.sendToMember(m, { type: 'ITEM_PICKUP_HINT', itemName, description });
+        },
+        onPistolFeedback: (playerId, hit) => {
+          const m = this.hostMembers.get(playerId);
+          if (m) this.sendToMember(m, { type: 'PISTOL_FEEDBACK', hit });
         },
         onGameOver: (summary) => {
           this.hostLastSummary = summary;

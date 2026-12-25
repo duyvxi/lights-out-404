@@ -275,14 +275,16 @@ export function hasLineOfSight(
   if (Math.abs(ay - by) > 2.2) return false;
   const dist = Math.hypot(bx - ax, bz - az);
   if (dist < 0.05) return true;
-  const samples = Math.ceil(dist / 0.2);
-  const floor = getFloorLevel((ay + by) / 2);
+  const eyeA = ay + eyeHeightA;
+  const eyeB = by + eyeHeightB;
+  const vertSpan = Math.abs(eyeB - eyeA);
+  const samples = Math.max(2, Math.ceil(Math.max(dist, vertSpan * 2.5) / 0.15));
 
   for (let i = 1; i < samples; i++) {
     const t = i / samples;
     const sx = ax + (bx - ax) * t;
     const sz = az + (bz - az) * t;
-    const rayY = ay + eyeHeightA + (by + eyeHeightB - (ay + eyeHeightA)) * t;
+    const rayY = eyeA + (eyeB - eyeA) * t;
 
     const nearbyWalls = queryNearbyWalls(map, sx, sz, 0.2);
     for (const wall of nearbyWalls) {
@@ -291,12 +293,34 @@ export function hasLineOfSight(
         return false;
       }
     }
+
+    // V3.4-01: Solid floor slabs (y in [s.y - thickness, s.y]) & ceiling slabs (y in [s.y, s.y + thickness]) block cross-level rays
+    for (const slab of map.floorSlabs) {
+      if (rayY < slab.y - slab.thickness || rayY > slab.y) continue;
+      if (sx >= slab.minX && sx <= slab.maxX && sz >= slab.minZ && sz <= slab.maxZ) {
+        return false;
+      }
+    }
+    for (const slab of map.ceilingSlabs) {
+      if (rayY < slab.y || rayY > slab.y + slab.thickness) continue;
+      if (sx >= slab.minX && sx <= slab.maxX && sz >= slab.minZ && sz <= slab.maxZ) {
+        return false;
+      }
+    }
+
+    // V3.4-01: Full 3D AABB check across all closed/bolted doors (including exact rayY height span)
     for (const door of map.doors) {
-      if (door.floor !== floor) continue;
       const st = doorLookup.getDoorState(door.id);
       if (st === 'closed' || st === 'bolted') {
         const box = getDoorWallBox(door);
-        if (sx >= box.minX && sx <= box.maxX && sz >= box.minZ && sz <= box.maxZ) {
+        if (
+          rayY >= box.yMin &&
+          rayY <= box.yMax &&
+          sx >= box.minX &&
+          sx <= box.maxX &&
+          sz >= box.minZ &&
+          sz <= box.maxZ
+        ) {
           return false;
         }
       }

@@ -5,6 +5,7 @@ import { ABANDONED_CAMPUS_MAP, CLASSIC_DORM_MAP, isPointIndoors } from '../share
 import {
   cameraYawToMinimapAngle,
   clampMinimapPlacement,
+  clampPointToMinimapBounds,
   computeMinimapBounds,
   extractFloorMinimapData,
 } from '../shared/minimap.js';
@@ -355,4 +356,55 @@ test('AC-74 / AC-70: Vision profiles distinguish Survivor, Regular Ghosts (full 
   assert.equal(minionNv.nvMode, 'minion_nv_medium');
   assert.ok(minionNv.fogDensity > 0.015 && minionNv.fogDensity < survOff.fogDensity);
   assert.ok(minionNv.hemiIntensity > survOff.hemiIntensity && minionNv.hemiIntensity < 1.2);
+});
+
+test('AC-82 / WL-17 (V3.4): Survivor minimap shows ONLY trapped teammates (same-floor vivid vs different-floor faded + border clamp), never free teammates or ghosts', () => {
+  const state = makeMockState();
+  // Add a trapped teammate locked in East Canteen 1F cell (x: 51, y: 0, z: 13)
+  state.players.push({
+    ...state.players[1],
+    id: 'p_trapped',
+    nickname: '被困舍友',
+    role: 'survivor',
+    status: 'trapped',
+    x: 51,
+    y: 0,
+    z: 13,
+    trappedTimer: 48.5,
+  });
+
+  // 1. Viewer on 1F -> sees trapped teammate with sameFloor = true; still excludes free teammate p2, ghost g1, minion m1
+  const mm1F = extractFloorMinimapData(ABANDONED_CAMPUS_MAP, state, 'p1');
+  assert.equal(mm1F.trappedAllies.length, 1);
+  assert.equal(mm1F.trappedAllies[0].id, 'p_trapped');
+  assert.equal(mm1F.trappedAllies[0].sameFloor, true);
+  assert.equal(mm1F.trappedAllies[0].floorLabel, '1F');
+  const s1F = JSON.stringify(mm1F);
+  assert.equal(s1F.includes('舍友乙'), false, 'Free alive teammate must remain hidden');
+  assert.equal(s1F.includes('主鬼'), false, 'Main ghost must remain hidden');
+  assert.equal(s1F.includes('倒戈伥鬼'), false, 'Minion must remain hidden');
+
+  // 2. Viewer ascends to 2F -> sees trapped 1F teammate with sameFloor = false, and East Canteen 1F clamps cleanly inside 2F bounds
+  const state2F = {
+    ...state,
+    players: state.players.map((p) => (p.id === 'p1' ? { ...p, y: FLOOR_HEIGHT } : p)),
+  };
+  const mm2F = extractFloorMinimapData(ABANDONED_CAMPUS_MAP, state2F, 'p1');
+  assert.equal(mm2F.floor, 1);
+  assert.equal(mm2F.trappedAllies.length, 1);
+  assert.equal(mm2F.trappedAllies[0].sameFloor, false);
+  assert.equal(mm2F.trappedAllies[0].floorLabel, '1F');
+  const clamped = clampPointToMinimapBounds(
+    mm2F.trappedAllies[0].x,
+    mm2F.trappedAllies[0].z,
+    mm2F.bounds,
+    1.4,
+  );
+  assert.equal(clamped.clamped, true, 'East Canteen 1F cell lies outside 2F bounds and must clamp to inner border');
+  assert.ok(clamped.x <= mm2F.bounds.maxX - 1.39 && clamped.x >= mm2F.bounds.minX + 1.39);
+
+  // 3. Ghost & Minion still see visible = false and empty trappedAllies
+  const mmGhost = extractFloorMinimapData(ABANDONED_CAMPUS_MAP, state, 'g1');
+  assert.equal(mmGhost.visible, false);
+  assert.equal(mmGhost.trappedAllies.length, 0);
 });

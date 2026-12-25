@@ -2,6 +2,7 @@ import { getMapData } from '../../../shared/mapData.js';
 import {
   cameraYawToMinimapAngle,
   clampMinimapPlacement,
+  clampPointToMinimapBounds,
   extractFloorMinimapData,
   type FloorMinimapData,
   type MinimapViewMode,
@@ -22,7 +23,10 @@ interface MinimapDebugState {
   stairCount: number;
   fusePanelCount: number;
   exitGateCount: number;
-  containsOtherPlayers: false;
+  trappedAllyCount: number;
+  sameFloorTrappedCount: number;
+  otherFloorTrappedCount: number;
+  containsFreePlayersOrGhosts: false;
 }
 
 declare global {
@@ -142,7 +146,10 @@ export class SurvivorMinimapUI {
       stairCount: 0,
       fusePanelCount: 0,
       exitGateCount: 0,
-      containsOtherPlayers: false,
+      trappedAllyCount: 0,
+      sameFloorTrappedCount: 0,
+      otherFloorTrappedCount: 0,
+      containsFreePlayersOrGhosts: false,
     };
   }
 
@@ -181,6 +188,9 @@ export class SurvivorMinimapUI {
       }
     }
 
+    const sameFloorTrappedCount = data.trappedAllies.filter((a) => a.sameFloor).length;
+    const otherFloorTrappedCount = data.trappedAllies.length - sameFloorTrappedCount;
+
     window.__MINIMAP_STATE__ = {
       visible: true,
       floor: data.floor,
@@ -191,7 +201,10 @@ export class SurvivorMinimapUI {
       stairCount: data.stairs.length,
       fusePanelCount: data.fusePanels.length,
       exitGateCount: data.exitGates.length,
-      containsOtherPlayers: false,
+      trappedAllyCount: data.trappedAllies.length,
+      sameFloorTrappedCount,
+      otherFloorTrappedCount,
+      containsFreePlayersOrGhosts: false,
     };
 
     if (this.viewMode === 'collapsed') {
@@ -357,7 +370,72 @@ export class SurvivorMinimapUI {
       ctx.restore();
     }
 
-    // 8. SELF position & live facing cone (STRICT AC-72 / WL-17: NEVER draw ghost, minion, or teammates!)
+    // 7.5. Trapped teammates locked in detention cells (AC-82 / WL-17 V3.4):
+    // - Same floor: vivid high-saturation crimson pulse + cage cross + rescue tag
+    // - Different floor: lighter faded translucent coral/pink + floor label (clamped to border if outside bounds)
+    for (const ally of data.trappedAllies) {
+      if (ally.sameFloor) {
+        const ax = toX(ally.x);
+        const ay = toY(ally.z);
+        ctx.fillStyle = `rgba(239, 68, 68, ${(0.28 + pulse * 0.36).toFixed(2)})`;
+        ctx.beginPath();
+        ctx.arc(ax, ay, 8.5 + pulse * 3.0, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#dc2626';
+        ctx.beginPath();
+        ctx.arc(ax, ay, 5.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+
+        // Tiny vertical prison bar accent inside marker
+        ctx.strokeStyle = '#fecaca';
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.moveTo(ax - 1.6, ay - 3.0);
+        ctx.lineTo(ax - 1.6, ay + 3.0);
+        ctx.moveTo(ax + 1.6, ay - 3.0);
+        ctx.lineTo(ax + 1.6, ay + 3.0);
+        ctx.stroke();
+
+        ctx.font = 'bold 9px Consolas, monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'bottom';
+        ctx.fillStyle = '#fecaca';
+        ctx.fillText(`救${Math.max(1, Math.ceil(ally.trappedTimer))}s`, ax, ay - 7.5);
+      } else {
+        const projected = clampPointToMinimapBounds(ally.x, ally.z, data.bounds, 1.4);
+        const ax = toX(projected.x);
+        const ay = toY(projected.z);
+
+        ctx.fillStyle = `rgba(254, 202, 202, ${(0.14 + pulse * 0.12).toFixed(2)})`;
+        ctx.beginPath();
+        ctx.arc(ax, ay, 7.0 + pulse * 1.8, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.save();
+        ctx.fillStyle = 'rgba(252, 165, 165, 0.52)';
+        ctx.beginPath();
+        ctx.arc(ax, ay, 4.6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.setLineDash([2, 2]);
+        ctx.strokeStyle = 'rgba(254, 226, 226, 0.72)';
+        ctx.lineWidth = 1.1;
+        ctx.stroke();
+        ctx.restore();
+
+        ctx.font = 'bold 9px Consolas, monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = ay < 22 ? 'top' : 'bottom';
+        ctx.fillStyle = 'rgba(254, 215, 215, 0.78)';
+        const label = projected.clamped ? `▸${ally.floorLabel}救` : `${ally.floorLabel}救`;
+        ctx.fillText(label, ax, ay < 22 ? ay + 6.5 : ay - 6.5);
+      }
+    }
+
+    // 8. SELF position & live facing cone (STRICT AC-72 / AC-82 / WL-17: NEVER draw ghost, minion, or free teammates!)
     const px = toX(data.self.x);
     const py = toY(data.self.z);
     const facingAngle = cameraYawToMinimapAngle(camYaw);

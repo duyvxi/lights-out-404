@@ -23,7 +23,7 @@ export const MAP_META: Record<
 
 export type ItemType =
   | 'flash_bulb'
-  | 'alarm_clock'
+  | 'pistol'
   | 'energy_drink'
   | 'door_bolt'
   | 'talisman'
@@ -83,7 +83,7 @@ export const STAMINA_EXHAUST_RECOVER_THRESHOLD = 25;
 export const JOYSTICK_SPRINT_RADIUS_RATIO = 1.2;
 
 export const BATTERY_MAX = 100;
-export const BATTERY_DRAIN_PER_SEC = 1.6;
+export const BATTERY_DRAIN_PER_SEC = 0.8;
 export const MAX_INVENTORY_SLOTS = 2;
 
 export const INTERACT_RANGE = 2.5;
@@ -106,9 +106,12 @@ export const MAP_BOARD_VIEW_DURATION = 5.0;
 export const FLASH_BLIND_GHOST_DURATION = 3.0;
 export const FLASH_STUN_MINION_DURATION = 4.0;
 export const FLASH_RANGE = 10.0;
-export const ALARM_THROW_DIST = 10.0;
-export const ALARM_DELAY_SEC = 2.0;
-export const ALARM_ACTIVE_SEC = 8.0;
+export const PISTOL_RANGE = 22.0;
+export const PISTOL_STUN_DURATION = 10.0;
+export const PISTOL_SOUND_RADIUS = 42;
+export const PISTOL_AIM_TOLERANCE_DEG = 7.5;
+export const PISTOL_CLOSE_RANGE = 3.2;
+export const PISTOL_CLOSE_TOLERANCE_DEG = 13.0;
 export const DRINK_BOOST_DURATION = 6.0;
 export const DRINK_BOOST_MULT = 1.25;
 export const TALISMAN_ESCAPE_DURATION = 2.5;
@@ -236,12 +239,12 @@ export const ITEM_DEFS: Record<ItemType, ItemDefinition> = {
     passive: false,
     description: '致盲主鬼 3 秒，或击退僵直伥鬼 4 秒',
   },
-  alarm_clock: {
-    id: 'alarm_clock',
-    name: '闹钟 / 摔炮',
-    shortName: '闹钟',
+  pistol: {
+    id: 'pistol',
+    name: '一次性手枪',
+    shortName: '手枪',
     passive: false,
-    description: '向前投掷，2 秒后持续发声 8 秒引开鬼与盲魔',
+    description: '拿起瞄准向鬼射击（一次性），击中后令鬼僵直 10 秒',
   },
   energy_drink: {
     id: 'energy_drink',
@@ -270,5 +273,20 @@ export const ITEM_DEFS: Record<ItemType, ItemDefinition> = {
     shortName: '电池',
     passive: false,
     description: '立即恢复手电筒电量 +60%',
+  },
+};
+
+export const OBJECTIVE_PICKUP_HINTS: Record<'fuse' | 'key' | 'password', { name: string; description: string }> = {
+  fuse: {
+    name: '备用保险丝',
+    description: '前往发红光的配电闸按 E 安装通电，修复全部电闸即可开启第二阶段',
+  },
+  key: {
+    name: '宿管大门钥匙',
+    description: '团队共享逃生关键物：集齐钥匙与门禁密码即可拉响逃生门警报',
+  },
+  password: {
+    name: '门禁密码纸条',
+    description: '团队共享逃生关键物：集齐密码与大门钥匙即可拉响逃生门警报',
   },
 };

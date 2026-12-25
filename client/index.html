@@ -54,7 +54,13 @@
         </div>
 
         <!-- Center Crosshair & Interact Progress -->
-        <div id="crosshair"></div>
+        <div id="crosshair">
+          <span class="ch-arm ch-top"></span>
+          <span class="ch-arm ch-right"></span>
+          <span class="ch-arm ch-bottom"></span>
+          <span class="ch-arm ch-left"></span>
+          <span class="ch-dot"></span>
+        </div>
         <div id="channel-bar-wrap" class="hidden">
           <div id="channel-label">正在交互...</div>
           <div class="channel-track"><div id="channel-fill"></div></div>
@@ -101,6 +107,9 @@
         <!-- Toast Notifications -->
         <div id="toast-stack"></div>
 
+        <!-- Bottom Item/Objective Pickup Purpose Hint (AC-80: 5s smooth fade-in / fade-out) -->
+        <div id="pickup-purpose-banner" class="hidden" aria-live="polite"></div>
+
         <!-- Bottom Status & Slots (PC + Mobile) -->
         <div id="hud-bottom">
           <div id="survivor-bars" class="status-bars">
@@ -145,6 +154,7 @@
           </div>
           <button id="tc-slot-0" class="tc-btn tc-draggable tc-slot" data-control-id="tc-slot-0" type="button">[1] 空</button>
           <button id="tc-slot-1" class="tc-btn tc-draggable tc-slot" data-control-id="tc-slot-1" type="button">[2] 空</button>
+          <button id="tc-fire" class="tc-btn tc-draggable fire hidden" data-control-id="tc-fire" type="button">开火射击</button>
           <button id="tc-turn180" class="tc-btn tc-draggable warn" data-control-id="tc-turn180" type="button">180°回头</button>
           <button id="tc-interact" class="tc-btn tc-draggable primary" data-control-id="tc-interact" type="button">交互/躲藏</button>
           <button id="tc-flashlight" class="tc-btn tc-draggable" data-control-id="tc-flashlight" type="button">手电</button>

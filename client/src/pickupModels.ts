@@ -86,26 +86,28 @@ export function createPickupVisual(
       return g;
     }
 
-    case 'alarm_clock': {
-      // Retro crimson twin-bell mechanical alarm clock
-      const redMetal = std(0xdc2626, 0x7f1d1d, 0.42, 0.45, 0.55);
-      const chrome = std(0xd1d5db, 0x4b5563, 0.25, 0.25, 0.85);
-      const dialMat = std(0xf8fafc, 0x94a3b8, 0.35, 0.8, 0.05);
-      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.09, 14), redMetal);
-      body.rotation.x = Math.PI / 2;
-      const dial = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.115, 0.098, 14), dialMat);
-      dial.rotation.x = Math.PI / 2;
-      const bellL = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 8), chrome);
-      bellL.position.set(-0.1, 0.14, 0);
-      const bellR = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 8), chrome);
-      bellR.position.set(0.1, 0.14, 0);
-      const legL = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.07, 6), chrome);
-      legL.position.set(-0.08, -0.14, 0);
-      legL.rotation.z = 0.35;
-      const legR = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.07, 6), chrome);
-      legR.position.set(0.08, -0.14, 0);
-      legR.rotation.z = -0.35;
-      g.add(body, dial, bellL, bellR, legL, legR);
+    case 'pistol': {
+      // Retro blued-steel service pistol with wood grip, barrel, slide, sights & trigger guard
+      const steel = std(0x2d343e, 0x0f172a, 0.25, 0.36, 0.78);
+      const slideMat = std(0x475569, 0x1e293b, 0.32, 0.3, 0.85);
+      const gripWood = std(0x6b3f23, 0x2e170a, 0.22, 0.78, 0.1);
+      const sightMat = std(0xf87171, 0xdc2626, 0.65, 0.3, 0.2);
+
+      const slide = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.085, 0.068), slideMat);
+      slide.position.set(0.03, 0.06, 0);
+      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.1, 8), steel);
+      barrel.rotation.z = Math.PI / 2;
+      barrel.position.set(0.21, 0.068, 0);
+      const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.048, 0.058), steel);
+      receiver.position.set(0.01, 0.005, 0);
+      const grip = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.165, 0.056), gripWood);
+      grip.position.set(-0.085, -0.085, 0);
+      grip.rotation.z = 0.22;
+      const guard = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.055, 0.022), steel);
+      guard.position.set(0.015, -0.045, 0);
+      const frontSight = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.024, 0.018), sightMat);
+      frontSight.position.set(0.175, 0.112, 0);
+      g.add(slide, barrel, receiver, grip, guard, frontSight);
       return g;
     }
 
@@ -170,6 +172,88 @@ export function createPickupVisual(
       return g;
     }
   }
+}
+
+export interface FirstPersonPistolRig {
+  root: THREE.Group;
+  muzzleFlash: THREE.Mesh;
+  muzzleLight: THREE.PointLight;
+}
+
+/**
+ * AC-78: Retro PS1-style first-person held pistol viewmodel mounted to the player camera (points along -Z).
+ */
+export function createFirstPersonPistolRig(): FirstPersonPistolRig {
+  const root = new THREE.Group();
+
+  const slideMat = new THREE.MeshStandardMaterial({ color: 0x3b4452, roughness: 0.36, metalness: 0.78 });
+  const frameMat = new THREE.MeshStandardMaterial({ color: 0x1e242c, roughness: 0.5, metalness: 0.65 });
+  const gripMat = new THREE.MeshStandardMaterial({ color: 0x5c341c, roughness: 0.82, metalness: 0.08 });
+  const sleeveMat = new THREE.MeshStandardMaterial({ color: 0x26313d, roughness: 0.9, metalness: 0.04 });
+  const skinMat = new THREE.MeshStandardMaterial({ color: 0xc9a389, roughness: 0.86, metalness: 0.02 });
+  const sightMat = new THREE.MeshBasicMaterial({ color: 0xf87171 });
+
+  // Forearm & gripping hand
+  const forearm = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.085, 0.24), sleeveMat);
+  forearm.position.set(0.02, -0.14, 0.19);
+  forearm.rotation.x = 0.16;
+  const hand = new THREE.Mesh(new THREE.BoxGeometry(0.072, 0.078, 0.09), skinMat);
+  hand.position.set(0, -0.085, 0.055);
+  const thumb = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.026, 0.06), skinMat);
+  thumb.position.set(-0.038, -0.045, 0.04);
+
+  // Pistol body oriented along -Z (pointing straight ahead)
+  const slide = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.068, 0.27), slideMat);
+  slide.position.set(0, 0.015, -0.055);
+  const frame = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.036, 0.21), frameMat);
+  frame.position.set(0, -0.028, -0.03);
+  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.07, 8), frameMat);
+  barrel.rotation.x = Math.PI / 2;
+  barrel.position.set(0, 0.02, -0.21);
+  const grip = new THREE.Mesh(new THREE.BoxGeometry(0.046, 0.135, 0.068), gripMat);
+  grip.position.set(0, -0.092, 0.052);
+  grip.rotation.x = 0.24;
+  const triggerGuard = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.042, 0.064), frameMat);
+  triggerGuard.position.set(0, -0.062, -0.015);
+  const rearSightL = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.014, 0.014), slideMat);
+  rearSightL.position.set(-0.017, 0.055, 0.065);
+  const rearSightR = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.014, 0.014), slideMat);
+  rearSightR.position.set(0.017, 0.055, 0.065);
+  const frontSight = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.016, 0.014), sightMat);
+  frontSight.position.set(0, 0.056, -0.178);
+
+  // Emissive muzzle flash burst + point light (hidden unless firing)
+  const flashMat = new THREE.MeshBasicMaterial({
+    color: 0xffd166,
+    transparent: true,
+    opacity: 0.92,
+    depthWrite: false,
+  });
+  const muzzleFlash = new THREE.Mesh(new THREE.OctahedronGeometry(0.065, 0), flashMat);
+  muzzleFlash.scale.set(0.95, 0.95, 2.2);
+  muzzleFlash.position.set(0, 0.022, -0.29);
+  muzzleFlash.visible = false;
+
+  const muzzleLight = new THREE.PointLight(0xffb74d, 0, 12, 1.5);
+  muzzleLight.position.set(0, 0.02, -0.32);
+
+  root.add(
+    forearm,
+    hand,
+    thumb,
+    slide,
+    frame,
+    barrel,
+    grip,
+    triggerGuard,
+    rearSightL,
+    rearSightR,
+    frontSight,
+    muzzleFlash,
+    muzzleLight,
+  );
+  root.visible = false;
+  return { root, muzzleFlash, muzzleLight };
 }
 
 export function disposeObjectTree(root: THREE.Object3D): void {

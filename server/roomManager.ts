@@ -310,6 +310,10 @@ export class RoomManager {
         room.engine?.handleUseItem(session.id, msg.slotIndex);
         break;
 
+      case 'FIRE_PISTOL':
+        room.engine?.handleFirePistol(session.id, msg.slotIndex, msg.yaw, msg.pitch);
+        break;
+
       case 'GHOST_ATTACK':
         room.engine?.handleGhostAttack(session.id);
         break;
@@ -455,6 +459,14 @@ export class RoomManager {
         onJumpscare: (playerId, payload) => {
           const target = room.sessions.get(playerId);
           this.send(target?.ws ?? null, { type: 'JUMPSCARE', payload });
+        },
+        onPickupHint: (playerId, itemName, description) => {
+          const target = room.sessions.get(playerId);
+          this.send(target?.ws ?? null, { type: 'ITEM_PICKUP_HINT', itemName, description });
+        },
+        onPistolFeedback: (playerId, hit) => {
+          const target = room.sessions.get(playerId);
+          this.send(target?.ws ?? null, { type: 'PISTOL_FEEDBACK', hit });
         },
         onGameOver: (summary) => {
           room.lastSummary = summary;

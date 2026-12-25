@@ -39,6 +39,7 @@ class LightsOut404App {
   private currentLobby: RoomLobbySnapshot | null = null;
   private latestState: GameStateSnapshot | null = null;
   private inMatch = false;
+  private armedPistolSlot: number | null = null;
   private orientedOnce = false;
   private lastInputSendAt = 0;
   private lastSessionTouchAt = 0;
@@ -53,7 +54,8 @@ class LightsOut404App {
     this.controls = new CrossPlatformControls(this.canvasEl, {
       onInteractPress: () => this.network.send({ type: 'INTERACT_PRESS' }),
       onToggleFlashlight: () => this.network.send({ type: 'TOGGLE_FLASHLIGHT' }),
-      onUseItem: (slot) => this.network.send({ type: 'USE_ITEM', slotIndex: slot }),
+      onUseItem: (slot) => this.handleSlotTrigger(slot),
+      onFirePistol: () => this.handleFirePistolTrigger(),
       onGhostAttack: () => this.network.send({ type: 'GHOST_ATTACK' }),
       onGhostSkill: (skill) => this.network.send({ type: 'GHOST_SKILL', skillIndex: skill }),
       onUserGesture: () => this.audio.unlock(),
@@ -122,7 +124,7 @@ class LightsOut404App {
     });
 
     this.hudUI = new HudUI({
-      onUseItem: (slot) => this.network.send({ type: 'USE_ITEM', slotIndex: slot }),
+      onUseItem: (slot) => this.handleSlotTrigger(slot),
       onGhostAttack: () => this.network.send({ type: 'GHOST_ATTACK' }),
       onGhostSkill: (skill) => this.network.send({ type: 'GHOST_SKILL', skillIndex: skill }),
     });
@@ -135,6 +137,76 @@ class LightsOut404App {
     this.lobbyUI.show();
     this.network.connect();
     requestAnimationFrame((t) => this.loop(t));
+  }
+
+  private handleSlotTrigger(slot: number): void {
+    const me = this.latestState?.players.find((p) => p.id === this.myPlayerId);
+    if (!this.inMatch || !me || me.role !== 'survivor' || me.status !== 'alive' || me.hidingSpotId) return;
+    const item = me.inventory?.[slot];
+    if (!item) return;
+
+    if (item === 'pistol') {
+      // AC-78: Toggle pistol aiming stance (shows tactical crosshair + 3D pistol + mobile fire button)
+      if ((me.interactProgress ?? 0) > 0) return;
+      this.armedPistolSlot = this.armedPistolSlot === slot ? null : slot;
+      this.syncPistolArmedState();
+      return;
+    }
+
+    // Disarm pistol cleanly if consuming another slot so inventory index shifts never cause misfires
+    if (this.armedPistolSlot !== null) {
+      this.armedPistolSlot = null;
+      this.syncPistolArmedState();
+    }
+    this.network.send({ type: 'USE_ITEM', slotIndex: slot });
+  }
+
+  private handleFirePistolTrigger(): void {
+    if (!this.inMatch || this.armedPistolSlot === null) return;
+    const me = this.latestState?.players.find((p) => p.id === this.myPlayerId);
+    if (!me || me.role !== 'survivor' || me.status !== 'alive' || me.hidingSpotId) {
+      this.armedPistolSlot = null;
+      this.syncPistolArmedState();
+      return;
+    }
+    if (me.inventory?.[this.armedPistolSlot] !== 'pistol') {
+      this.armedPistolSlot = null;
+      this.syncPistolArmedState();
+      return;
+    }
+
+    const slot = this.armedPistolSlot;
+    this.armedPistolSlot = null;
+    this.syncPistolArmedState();
+
+    this.sceneRenderer?.triggerPistolRecoil(performance.now() / 1000);
+    this.audio.playLocalGunshot();
+    this.network.send({
+      type: 'FIRE_PISTOL',
+      slotIndex: slot,
+      yaw: this.controls.yaw,
+      pitch: this.controls.pitch,
+    });
+  }
+
+  private syncPistolArmedState(): void {
+    const me = this.latestState?.players.find((p) => p.id === this.myPlayerId);
+    if (
+      !this.inMatch ||
+      !me ||
+      me.role !== 'survivor' ||
+      me.status !== 'alive' ||
+      Boolean(me.hidingSpotId) ||
+      (me.interactProgress ?? 0) > 0 ||
+      this.armedPistolSlot === null ||
+      me.inventory?.[this.armedPistolSlot] !== 'pistol'
+    ) {
+      this.armedPistolSlot = null;
+    }
+    const armed = this.armedPistolSlot !== null;
+    this.controls.setPistolArmed(armed);
+    this.hudUI.setPistolArmedSlot(this.armedPistolSlot);
+    this.sceneRenderer?.setPistolArmed(armed);
   }
 
   private ensureRenderer(): DormSceneRenderer {
@@ -158,6 +230,10 @@ class LightsOut404App {
         }
         this.inMatch = false;
         this.latestState = null;
+        this.armedPistolSlot = null;
+        this.syncPistolArmedState();
+        this.sceneRenderer?.clearPistolViewmodel();
+        this.hudUI.clearPickupHint();
         this.vhs.clearScare();
         this.vhs.clearNightVision();
         this.minimapUI.hide();
@@ -177,6 +253,9 @@ class LightsOut404App {
         this.network.touchSession();
         this.inMatch = true;
         this.orientedOnce = false;
+        this.armedPistolSlot = null;
+        this.syncPistolArmedState();
+        this.hudUI.clearPickupHint();
         this.lobbyUI.hide();
         this.summaryUI.hide();
         this.viewportEl.classList.remove('hidden');
@@ -209,6 +288,7 @@ class LightsOut404App {
           this.controls.setRoleMode(me.role === 'ghost', me.status === 'minion');
           this.audio.updateListener(me.x, me.y, me.z, this.controls.yaw);
         }
+        this.syncPistolArmedState();
         this.audio.processSoundPulses(msg.state.soundPulses);
         this.hudUI.update(msg.state, this.myPlayerId);
         this.mapBoardUI.update(msg.state, this.myPlayerId);
@@ -226,9 +306,26 @@ class LightsOut404App {
         break;
       }
 
+      case 'ITEM_PICKUP_HINT': {
+        this.hudUI.showPickupHint(msg.itemName, msg.description);
+        break;
+      }
+
+      case 'PISTOL_FEEDBACK': {
+        if (msg.hit) {
+          this.hudUI.flashCrosshairHit();
+          this.audio.playPistolHitConfirm();
+        }
+        break;
+      }
+
       case 'GAME_OVER': {
         this.currentHostId = msg.hostId;
         this.inMatch = false;
+        this.armedPistolSlot = null;
+        this.syncPistolArmedState();
+        this.sceneRenderer?.clearPistolViewmodel();
+        this.hudUI.clearPickupHint();
         this.vhs.clearScare();
         this.vhs.clearNightVision();
         this.minimapUI.hide();

@@ -13,7 +13,12 @@ import {
 } from '../../shared/visualModes.js';
 import { createCharacterVisual, updateCharacterVisual, type CharacterVisual } from './characterMesh.js';
 import { createCharacterTexturePack, type CharacterTexturePack } from './characterTextures.js';
-import { createPickupVisual, disposeObjectTree } from './pickupModels.js';
+import {
+  createFirstPersonPistolRig,
+  createPickupVisual,
+  disposeObjectTree,
+  type FirstPersonPistolRig,
+} from './pickupModels.js';
 import { createRetroTexturePack, createSignpostTexture, type TexturePack } from './textures.js';
 
 interface DoorMeshEntry {
@@ -66,6 +71,7 @@ interface GameRenderStats {
   nvMode: NightVisionMode;
   faultyFixtureCount: number;
   activeIndoorPointLights: number;
+  pistolViewmodelVisible: boolean;
 }
 
 declare global {
@@ -161,6 +167,9 @@ export class DormSceneRenderer {
   private lastVisionProfile: ViewerVisionProfile | null = null;
   private lastCssW = 1280;
   private lastCssH = 800;
+  private pistolRig: FirstPersonPistolRig;
+  private pistolArmed = false;
+  private pistolFireAtSec = -99;
 
   constructor(canvas: HTMLCanvasElement, initialMapId: MapId = DEFAULT_MAP_ID) {
     this.scene = new THREE.Scene();
@@ -193,6 +202,12 @@ export class DormSceneRenderer {
     // Close-range faint ambient silhouette (prevents pitch-black wall bumping without drowning out flashlight!)
     this.playerAmbient = new THREE.PointLight(0xdce6f5, 0.36, 8.5);
     this.camera.add(this.playerAmbient);
+
+    // AC-78: Retro first-person 3D pistol viewmodel mounted to camera lower-right
+    this.pistolRig = createFirstPersonPistolRig();
+    this.pistolRig.root.position.set(0.24, -0.21, -0.44);
+    this.camera.add(this.pistolRig.root);
+
     this.scene.add(this.camera);
 
     // AC-70: Fixed-size WebGL PointLight pool for nearest indoor faulty tubes & emergency exit signs
@@ -210,6 +225,28 @@ export class DormSceneRenderer {
 
   getLastVisionProfile(): ViewerVisionProfile | null {
     return this.lastVisionProfile;
+  }
+
+  setPistolArmed(armed: boolean): void {
+    this.pistolArmed = armed;
+    const inRecoilTail = performance.now() / 1000 - this.pistolFireAtSec < 0.24 && this.pistolFireAtSec >= 0;
+    if (!armed && !inRecoilTail) {
+      this.pistolRig.root.visible = false;
+      this.pistolRig.muzzleFlash.visible = false;
+      this.pistolRig.muzzleLight.intensity = 0;
+    }
+  }
+
+  clearPistolViewmodel(): void {
+    this.pistolArmed = false;
+    this.pistolFireAtSec = -99;
+    this.pistolRig.root.visible = false;
+    this.pistolRig.muzzleFlash.visible = false;
+    this.pistolRig.muzzleLight.intensity = 0;
+  }
+
+  triggerPistolRecoil(nowSec: number): void {
+    this.pistolFireAtSec = nowSec;
   }
 
   setVisualSettings(quality: GraphicsQuality, brightnessOffset: number): void {
@@ -252,6 +289,12 @@ export class DormSceneRenderer {
    * never reuses stale 3D pickup models or cached character rigs from a previous match.
    */
   resetDynamicEntities(): void {
+    this.pistolArmed = false;
+    this.pistolFireAtSec = -99;
+    this.pistolRig.root.visible = false;
+    this.pistolRig.muzzleFlash.visible = false;
+    this.pistolRig.muzzleLight.intensity = 0;
+
     for (const grp of this.pickupGroups.values()) {
       disposeObjectTree(grp);
       this.scene.remove(grp);
@@ -1232,6 +1275,35 @@ export class DormSceneRenderer {
       mat.color.setHex(mk.kind === 'trapped' ? 0x4ade80 : mk.kind === 'marked' ? 0xff0033 : 0xf97316);
     }
 
+    // AC-78: Update first-person 3D pistol viewmodel (visible while armed or during brief post-shot recoil flash)
+    const recoilElapsed = timeSec - this.pistolFireAtSec;
+    const inRecoilTail = recoilElapsed >= 0 && recoilElapsed < 0.24;
+    const canShowPistol =
+      Boolean(me && me.role === 'survivor' && me.status === 'alive' && !me.hidingSpotId) &&
+      (this.pistolArmed || inRecoilTail);
+    this.pistolRig.root.visible = canShowPistol;
+    if (canShowPistol) {
+      const bobSpeed = me?.sprinting ? 11.5 : 4.2;
+      const bobAmp = me?.sprinting ? 0.014 : 0.004;
+      const bobX = Math.sin(timeSec * bobSpeed) * bobAmp;
+      const bobY = Math.abs(Math.cos(timeSec * bobSpeed)) * bobAmp * 0.8;
+      const recoilT = inRecoilTail ? Math.max(0, 1 - recoilElapsed / 0.24) : 0;
+      this.pistolRig.root.position.set(0.23 + bobX, -0.205 - bobY + recoilT * 0.03, -0.43 + recoilT * 0.09);
+      this.pistolRig.root.rotation.set(recoilT * 0.38, -0.05, -0.03);
+
+      const flashActive = recoilElapsed >= 0 && recoilElapsed < 0.095;
+      this.pistolRig.muzzleFlash.visible = flashActive;
+      if (flashActive) {
+        this.pistolRig.muzzleFlash.rotation.z = timeSec * 45;
+        this.pistolRig.muzzleLight.intensity = 6.5 * (1 - recoilElapsed / 0.095);
+      } else {
+        this.pistolRig.muzzleLight.intensity = 0;
+      }
+    } else {
+      this.pistolRig.muzzleFlash.visible = false;
+      this.pistolRig.muzzleLight.intensity = 0;
+    }
+
     window.__GAME_RENDER_STATS__ = {
       canvasWidth: this.renderer.domElement.width,
       canvasHeight: this.renderer.domElement.height,
@@ -1245,6 +1317,7 @@ export class DormSceneRenderer {
       nvMode: profile.nvMode,
       faultyFixtureCount: this.faultyFixtures.length,
       activeIndoorPointLights: nearestIdx.length,
+      pistolViewmodelVisible: this.pistolRig.root.visible,
     };
 
     this.renderer.render(this.scene, this.camera);

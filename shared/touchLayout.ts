@@ -9,6 +9,7 @@ export type TouchControlId =
   | 'tc-crouch'
   | 'tc-slot-0'
   | 'tc-slot-1'
+  | 'tc-fire'
   | 'tc-attack'
   | 'tc-skill1'
   | 'tc-skill2';
@@ -38,7 +39,7 @@ export interface TouchSettingsConfig {
   controls: Record<TouchControlId, TouchControlLayoutItem>;
 }
 
-export const TOUCH_SETTINGS_VERSION = 3;
+export const TOUCH_SETTINGS_VERSION = 4;
 export const TOUCH_CONTROL_SCALE_MIN = 0.6;
 export const TOUCH_CONTROL_SCALE_MAX = 1.6;
 export const TOUCH_CONTROL_OPACITY_MIN = 0.35;
@@ -57,6 +58,7 @@ export const TOUCH_CONTROL_METAS: TouchControlMeta[] = [
   { id: 'tc-crouch', label: '蹲伏', roleScope: 'survivor', baseWidth: 74, baseHeight: 38 },
   { id: 'tc-slot-0', label: '道具栏 1', roleScope: 'survivor', baseWidth: 74, baseHeight: 36 },
   { id: 'tc-slot-1', label: '道具栏 2', roleScope: 'survivor', baseWidth: 74, baseHeight: 36 },
+  { id: 'tc-fire', label: '手枪开火', roleScope: 'survivor', baseWidth: 78, baseHeight: 42 },
   { id: 'tc-attack', label: '抓捕/破门', roleScope: 'ghost', baseWidth: 132, baseHeight: 40 },
   { id: 'tc-skill1', label: '厉鬼技能 1', roleScope: 'ghost', baseWidth: 74, baseHeight: 38 },
   { id: 'tc-skill2', label: '厉鬼技能 2', roleScope: 'ghost', baseWidth: 74, baseHeight: 38 },
@@ -74,6 +76,7 @@ export const DEFAULT_TOUCH_SETTINGS: TouchSettingsConfig = {
     minimap: { xPct: 89, yPct: 29, scale: 1.0, opacity: 0.9 },
     'tc-slot-0': { xPct: 78, yPct: 55, scale: 1.0, opacity: 0.92 },
     'tc-slot-1': { xPct: 91, yPct: 55, scale: 1.0, opacity: 0.92 },
+    'tc-fire': { xPct: 65, yPct: 71, scale: 1.0, opacity: 0.96 },
     'tc-turn180': { xPct: 78, yPct: 71, scale: 1.0, opacity: 0.92 },
     'tc-interact': { xPct: 91, yPct: 71, scale: 1.0, opacity: 0.95 },
     'tc-flashlight': { xPct: 78, yPct: 87, scale: 1.0, opacity: 0.92 },

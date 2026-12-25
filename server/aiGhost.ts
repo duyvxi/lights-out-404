@@ -69,7 +69,7 @@ export class AiGhostController {
       for (const sp of engine.soundPulses) {
         if (!sp.visibleToGhost) continue;
         const prio =
-          sp.kind === 'alarm'
+          sp.kind === 'gunshot'
             ? 4
             : sp.kind === 'fuse' || sp.kind === 'gate' || sp.kind === 'blast_shutter'
               ? 3

@@ -133,10 +133,51 @@ export interface MinimapExitGateMarker {
   open: boolean;
 }
 
+export interface MinimapTrappedAllyMarker {
+  id: string;
+  nickname: string;
+  x: number;
+  z: number;
+  floor: FloorLevel;
+  floorLabel: string;
+  sameFloor: boolean;
+  trappedTimer: number;
+}
+
+export interface ClampedMinimapPoint {
+  x: number;
+  z: number;
+  clamped: boolean;
+}
+
 /**
- * AC-71 / AC-72 / WL-17:
+ * AC-82: Clamps an out-of-bounds different-floor detention cell marker onto the inner border
+ * of the active floor minimap bounds so survivors on B1/2F can still read its direction cleanly.
+ */
+export function clampPointToMinimapBounds(
+  x: number,
+  z: number,
+  bounds: MinimapBounds,
+  inset = 1.2,
+): ClampedMinimapPoint {
+  const safeMinX = Math.min(bounds.minX + inset, (bounds.minX + bounds.maxX) / 2);
+  const safeMaxX = Math.max(bounds.maxX - inset, (bounds.minX + bounds.maxX) / 2);
+  const safeMinZ = Math.min(bounds.minZ + inset, (bounds.minZ + bounds.maxZ) / 2);
+  const safeMaxZ = Math.max(bounds.maxZ - inset, (bounds.minZ + bounds.maxZ) / 2);
+  const cx = Math.max(safeMinX, Math.min(safeMaxX, x));
+  const cz = Math.max(safeMinZ, Math.min(safeMaxZ, z));
+  return {
+    x: cx,
+    z: cz,
+    clamped: Math.abs(cx - x) > 1e-4 || Math.abs(cz - z) > 1e-4,
+  };
+}
+
+/**
+ * AC-71 / AC-72 / AC-82 / WL-17 (V3.4 Revised):
  * Strictly typed survivor floor minimap snapshot.
- * Physically EXCLUDES all other players, ghosts, and minions by design.
+ * Physically EXCLUDES all ghosts, minions, and free/alive/escaped teammates;
+ * ONLY exposes teammates locked inside a detention cell (`status === 'trapped'`).
  */
 export interface FloorMinimapData {
   visible: boolean;
@@ -154,6 +195,7 @@ export interface FloorMinimapData {
   stairs: MinimapStairMarker[];
   fusePanels: MinimapFusePanelMarker[];
   exitGates: MinimapExitGateMarker[];
+  trappedAllies: MinimapTrappedAllyMarker[];
   hasExitsOnOtherFloor: boolean;
   otherFloorExitHint: string;
 }
@@ -238,6 +280,7 @@ export function extractFloorMinimapData(
       stairs: [],
       fusePanels: [],
       exitGates: [],
+      trappedAllies: [],
       hasExitsOnOtherFloor: false,
       otherFloorExitHint: '',
     };
@@ -350,6 +393,25 @@ export function extractFloorMinimapData(
     }
   }
 
+  // 7. Trapped teammates locked in detention cells (AC-82 / WL-17 V3.4: ONLY status === 'trapped' survivors!)
+  // Free/alive/escaped teammates, ghosts, and minions are NEVER included.
+  const trappedAllies: MinimapTrappedAllyMarker[] = [];
+  for (const p of state.players) {
+    if (p.id === selfId) continue;
+    if (p.role !== 'survivor' || p.status !== 'trapped') continue;
+    const allyFloor = getFloorLevel(p.y);
+    trappedAllies.push({
+      id: p.id,
+      nickname: p.nickname,
+      x: p.x,
+      z: p.z,
+      floor: allyFloor,
+      floorLabel: getFloorLabel(p.y),
+      sameFloor: allyFloor === floor,
+      trappedTimer: p.trappedTimer,
+    });
+  }
+
   const hasExitsOnOtherFloor = exitGates.length === 0 && otherExitFloors.size > 0;
   const otherFloorExitHint = hasExitsOnOtherFloor ? `逃生门在 ${Array.from(otherExitFloors).join('/')}` : '';
 
@@ -369,6 +431,7 @@ export function extractFloorMinimapData(
     stairs,
     fusePanels,
     exitGates,
+    trappedAllies,
     hasExitsOnOtherFloor,
     otherFloorExitHint,
   };

@@ -113,7 +113,7 @@ export interface SoundPulseSnapshot {
   x: number;
   y: number;
   z: number;
-  kind: 'footstep' | 'door' | 'fuse' | 'alarm' | 'decoy' | 'shriek' | 'rescue' | 'gate' | 'break_door' | 'spectral_warp' | 'blast_shutter';
+  kind: 'footstep' | 'door' | 'fuse' | 'gunshot' | 'decoy' | 'shriek' | 'rescue' | 'gate' | 'break_door' | 'spectral_warp' | 'blast_shutter';
   radius: number;
   ttl: number;
   visibleToGhost: boolean;
@@ -198,6 +198,7 @@ export type C2SMessage =
   | { type: 'TOGGLE_FLASHLIGHT' }
   | { type: 'INTERACT_PRESS' }
   | { type: 'USE_ITEM'; slotIndex: number }
+  | { type: 'FIRE_PISTOL'; slotIndex: number; yaw: number; pitch: number }
   | { type: 'GHOST_ATTACK' }
   | { type: 'GHOST_SKILL'; skillIndex: 1 | 2 }
   | { type: 'PING'; clientTime: number };
@@ -208,6 +209,8 @@ export type S2CMessage =
   | { type: 'GAME_STATE'; state: GameStateSnapshot }
   | { type: 'JUMPSCARE'; payload: JumpscarePayload }
   | { type: 'TOAST'; message: string; level: 'info' | 'warn' | 'danger' }
+  | { type: 'ITEM_PICKUP_HINT'; itemName: string; description: string }
+  | { type: 'PISTOL_FEEDBACK'; hit: boolean }
   | { type: 'GAME_OVER'; summary: MatchSummaryPayload; hostId: string }
   | { type: 'ERROR'; code: string; message: string }
   | { type: 'PONG'; clientTime: number; serverTime: number };

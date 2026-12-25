@@ -142,4 +142,17 @@ test('AC-42: Joystick 1.2R sprint threshold & custom touch layout bounds + defau
       }
     }
   }
+
+  // V3.4 (AC-78): v3 saved settings migrate smoothly to v4 with tc-fire fire button populated
+  const migrated = clampTouchSettings({
+    version: 3,
+    lookSensitivity: 1.2,
+    controls: {
+      joystick: { xPct: 14, yPct: 72, scale: 1.1, opacity: 0.9 },
+    },
+  });
+  assert.equal(migrated.version, 4);
+  assert.equal(migrated.controls.joystick.xPct, 14);
+  assert.equal(migrated.controls['tc-fire'].xPct, 65);
+  assert.equal(migrated.controls['tc-fire'].yPct, 71);
 });

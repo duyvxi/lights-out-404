@@ -6,6 +6,7 @@ export interface ControlCallbacks {
   onInteractPress(): void;
   onToggleFlashlight(): void;
   onUseItem(slot: number): void;
+  onFirePistol(): void;
   onGhostAttack(): void;
   onGhostSkill(skill: 1 | 2): void;
   onUserGesture(): void;
@@ -36,6 +37,7 @@ export class CrossPlatformControls {
   private lastLookY = 0;
   private isTouchMode = false;
   private isGhostOrMinion = false;
+  private pistolArmed = false;
   private active = false;
   private viewportRotated = false;
   private lookSensitivity = 1.0;
@@ -94,9 +96,15 @@ export class CrossPlatformControls {
     document.getElementById('tc-crouch')?.classList.toggle('hidden', this.isGhostOrMinion);
     document.getElementById('tc-slot-0')?.classList.toggle('hidden', this.isGhostOrMinion);
     document.getElementById('tc-slot-1')?.classList.toggle('hidden', this.isGhostOrMinion);
+    document.getElementById('tc-fire')?.classList.toggle('hidden', this.isGhostOrMinion || !this.pistolArmed);
     document.getElementById('tc-attack')?.classList.toggle('hidden', !this.isGhostOrMinion);
     document.getElementById('tc-skill1')?.classList.toggle('hidden', !isGhost);
     document.getElementById('tc-skill2')?.classList.toggle('hidden', !isGhost);
+  }
+
+  setPistolArmed(armed: boolean): void {
+    this.pistolArmed = armed;
+    document.getElementById('tc-fire')?.classList.toggle('hidden', this.isGhostOrMinion || !this.pistolArmed);
   }
 
   syncOrientationFromServer(yaw: number, pitch: number): void {
@@ -163,7 +171,15 @@ export class CrossPlatformControls {
       else if (e.code === 'KeyX') this.triggerQuickTurn180();
       else if (e.code === 'KeyQ') this.callbacks.onGhostSkill(1);
       else if (e.code === 'KeyR') this.callbacks.onGhostSkill(2);
-      else if (e.code === 'Space' && this.isGhostOrMinion) this.callbacks.onGhostAttack();
+      else if (e.code === 'Space') {
+        if (this.isGhostOrMinion) {
+          e.preventDefault();
+          this.callbacks.onGhostAttack();
+        } else if (this.pistolArmed) {
+          e.preventDefault();
+          this.callbacks.onFirePistol();
+        }
+      }
     });
 
     window.addEventListener('keyup', (e) => {
@@ -184,8 +200,12 @@ export class CrossPlatformControls {
 
     window.addEventListener('mousedown', (e) => {
       if (!this.active || e.button !== 0) return;
-      if (document.pointerLockElement === this.canvas && this.isGhostOrMinion) {
-        this.callbacks.onGhostAttack();
+      if (document.pointerLockElement === this.canvas) {
+        if (this.isGhostOrMinion) {
+          this.callbacks.onGhostAttack();
+        } else if (this.pistolArmed) {
+          this.callbacks.onFirePistol();
+        }
       }
     });
 
@@ -302,6 +322,7 @@ export class CrossPlatformControls {
 
     bindBtn('tc-slot-0', () => this.callbacks.onUseItem(0));
     bindBtn('tc-slot-1', () => this.callbacks.onUseItem(1));
+    bindBtn('tc-fire', () => this.callbacks.onFirePistol());
     bindBtn('tc-turn180', () => this.triggerQuickTurn180());
     bindBtn('tc-interact', () => this.callbacks.onInteractPress());
     bindBtn('tc-flashlight', () => this.callbacks.onToggleFlashlight());

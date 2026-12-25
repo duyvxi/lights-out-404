@@ -152,16 +152,29 @@ export class HorrorAudioEngine {
         osc.stop(now + 0.5);
         break;
 
-      case 'alarm':
-        osc.type = 'square';
-        osc.frequency.setValueAtTime(880, now);
-        osc.frequency.setValueAtTime(1180, now + 0.12);
-        osc.frequency.setValueAtTime(880, now + 0.24);
-        gain.gain.setValueAtTime(0.34, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.4);
+      case 'gunshot': {
+        // Punchy low boom + crisp crack echoing through the campus
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(240, now);
+        osc.frequency.exponentialRampToValueAtTime(34, now + 0.28);
+        gain.gain.setValueAtTime(0.68, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
         osc.start(now);
-        osc.stop(now + 0.42);
+        osc.stop(now + 0.36);
+
+        const crack = this.ctx.createOscillator();
+        const crackGain = this.ctx.createGain();
+        crack.type = 'square';
+        crack.frequency.setValueAtTime(1480, now);
+        crack.frequency.exponentialRampToValueAtTime(190, now + 0.09);
+        crackGain.gain.setValueAtTime(0.38, now);
+        crackGain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+        crack.connect(crackGain);
+        crackGain.connect(panner);
+        crack.start(now);
+        crack.stop(now + 0.12);
         break;
+      }
 
       case 'shriek':
         osc.type = 'sawtooth';
@@ -325,6 +338,68 @@ export class HorrorAudioEngine {
     gain.connect(this.masterGain);
     osc.start(now);
     osc.stop(now + 0.96);
+  }
+
+  playLocalGunshot(): void {
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      try {
+        navigator.vibrate([45]);
+      } catch {
+        // ignore
+      }
+    }
+    if (!this.ctx || !this.masterGain) return;
+    const now = this.ctx.currentTime;
+
+    // White-noise muzzle crack
+    const bufferSize = Math.floor(this.ctx.sampleRate * 0.16);
+    const noiseBuf = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+    const ch = noiseBuf.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) {
+      ch[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.24));
+    }
+    const noise = this.ctx.createBufferSource();
+    noise.buffer = noiseBuf;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(1150, now);
+    filter.Q.value = 0.7;
+    const nGain = this.ctx.createGain();
+    nGain.gain.setValueAtTime(0.55, now);
+    nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+    noise.connect(filter);
+    filter.connect(nGain);
+    nGain.connect(this.masterGain);
+    noise.start(now);
+
+    // Low recoil punch
+    const osc = this.ctx.createOscillator();
+    const oGain = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(185, now);
+    osc.frequency.exponentialRampToValueAtTime(36, now + 0.22);
+    oGain.gain.setValueAtTime(0.5, now);
+    oGain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+    osc.connect(oGain);
+    oGain.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.25);
+  }
+
+  playPistolHitConfirm(): void {
+    if (!this.ctx || !this.masterGain) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(920, now);
+    osc.frequency.exponentialRampToValueAtTime(1420, now + 0.09);
+    gain.gain.setValueAtTime(0.24, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.15);
   }
 
   playJumpscareScreech(): void {

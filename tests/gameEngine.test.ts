@@ -330,10 +330,22 @@ test('AC-10: Hiding spots & all 6 dorm items + 2-slot cap work with exact stats'
   assert.equal(s1.stamina, 100);
   assert.ok(s1.speedBoostTimer >= 5.9);
 
-  // 3) Alarm clock
-  s1.inventory = ['alarm_clock'];
-  assert.equal(engine.handleUseItem('s1', 0), true);
-  assert.equal(engine.thrownAlarms.length, 1);
+  // 3) Pistol (replaces alarm clock — AC-78/AC-79)
+  s1.x = 0;
+  s1.y = 0;
+  s1.z = 0;
+  s1.yaw = -Math.PI / 2; // faces +X
+  s1.pitch = 0;
+  g1.x = 6.0;
+  g1.y = 0;
+  g1.z = 0;
+  g1.stunnedTimer = 0;
+  s1.inventory = ['pistol'];
+  assert.equal(engine.handleFirePistol('s1', 0, -Math.PI / 2, 0), true);
+  assert.equal(s1.inventory.length, 0, 'Pistol is a one-time consumable');
+  assert.equal(g1.stunnedTimer, 10.0, 'Pistol hit stuns main ghost for 10s');
+  assert.ok(engine.soundPulses.some((sp) => sp.kind === 'gunshot' && sp.visibleToGhost), 'Gunshot emits loud sound pulse');
+  g1.stunnedTimer = 0;
 
   // 4) Door bolt (requires 3 bashes from regular ghost)
   const d102 = MAP_DATA.doors.find((d) => d.id === 'door_102')!;
@@ -890,4 +902,218 @@ test('AC-61: Visual Semi-Blindbox reveals ghost 3D archetype only when close & u
   const invGhost = invSnap.players.find((p) => p.id === 'g1')!;
   assert.equal(invGhost.ghostType, undefined);
   assert.equal(invGhost.visualArchetype, undefined, 'AC-61: Invisible Wraith must not leak visualArchetype');
+});
+
+test('AC-78 / AC-79 / AC-80 / AC-83: Pistol 10s stun/blind, wall LOS block, miss consumption, pickup hints, and 2x flashlight durability', () => {
+  const hints: Array<{ playerId: string; itemName: string; description: string }> = [];
+  const feedbacks: Array<{ playerId: string; hit: boolean }> = [];
+  const engine = new GameEngine(
+    [
+      { id: 's1', nickname: '阿明', role: 'survivor' },
+      { id: 's2', nickname: '小胖', role: 'survivor' },
+      { id: 'g1', nickname: '伪人', role: 'ghost' },
+    ],
+    'mimic',
+    'standard',
+    920,
+    {
+      onToast: () => {},
+      onJumpscare: () => {},
+      onGameOver: () => {},
+      onPickupHint: (playerId, itemName, description) => hints.push({ playerId, itemName, description }),
+      onPistolFeedback: (playerId, hit) => feedbacks.push({ playerId, hit }),
+    },
+    'classic_dorm',
+  );
+
+  const s1 = engine.players.get('s1')!;
+  const s2 = engine.players.get('s2')!;
+  const g1 = engine.players.get('g1')!;
+
+  // 1. AC-83: Flashlight durability is 2x original (0.8%/sec -> 10s drains 8.0%, 125s full runtime)
+  s1.flashlightOn = true;
+  s1.battery = 100;
+  for (let i = 0; i < 200; i++) {
+    engine.step(0.05);
+  }
+  assert.ok(Math.abs(s1.battery - 92.0) < 0.25, `Expected ~92.0% battery after 10s, got ${s1.battery}`);
+
+  // 2. AC-80: Picking up both items AND objective pickups emits bottom purpose hint
+  const itemPk = [...engine.pickups.values()].find((pk) => pk.kind === 'item')!;
+  s1.x = itemPk.x;
+  s1.y = itemPk.y;
+  s1.z = itemPk.z;
+  engine.handleInteractPress('s1');
+  assert.equal(hints.length, 1);
+  assert.equal(hints[0].playerId, 's1');
+  assert.ok(hints[0].itemName.length > 0 && hints[0].description.length > 0);
+
+  const fusePk = [...engine.pickups.values()].find((pk) => pk.kind === 'fuse')!;
+  s1.x = fusePk.x;
+  s1.y = fusePk.y;
+  s1.z = fusePk.z;
+  engine.handleInteractPress('s1');
+  assert.equal(hints.length, 2);
+  assert.equal(hints[1].itemName, '备用保险丝');
+
+  const keyPk = engine.pickups.get('pickup_key')!;
+  s1.x = keyPk.x;
+  s1.y = keyPk.y;
+  s1.z = keyPk.z;
+  engine.handleInteractPress('s1');
+  assert.equal(hints.length, 3);
+  assert.equal(hints[2].itemName, '宿管大门钥匙');
+
+  // 3. AC-79: Pistol hits disguised Mimic along open 1F corridor -> 10s stun + 10s blind + strips disguise
+  s1.x = -6;
+  s1.y = 0;
+  s1.z = 0;
+  g1.x = 6;
+  g1.y = 0;
+  g1.z = 0;
+  g1.skill1Cd = 0;
+  engine.handleGhostSkill('g1', 1); // Mimic disguises as survivor
+  assert.ok(g1.disguiseAsPlayerId !== null);
+
+  s1.inventory = ['pistol'];
+  assert.equal(engine.handleFirePistol('s1', 0, -Math.PI / 2, 0), true);
+  assert.equal(s1.inventory.length, 0);
+  assert.equal(g1.stunnedTimer, 10.0);
+  assert.equal(g1.disguiseAsPlayerId, null, 'Pistol hit strips Mimic disguise');
+  assert.equal(engine.buildSnapshotForPlayer('g1').myBlindTimer, 10.0, 'WL-19: Ghost gets 10s white blind screen');
+  assert.equal(feedbacks[feedbacks.length - 1]?.hit, true);
+
+  // Ghost cannot move, attack, or use skills while stunned
+  const gxBefore = g1.x;
+  g1.input.moveForward = 1;
+  g1.attackCd = 0;
+  g1.skill2Cd = 0;
+  assert.equal(engine.handleGhostAttack('g1'), false);
+  assert.equal(engine.handleGhostSkill('g1', 2), false);
+  engine.step(0.1);
+  assert.equal(g1.x, gxBefore, 'Stunned ghost cannot move');
+  g1.stunnedTimer = 0;
+
+  // 4. AC-79: Pistol hits Minion -> 10s stun + blind
+  s2.status = 'minion';
+  s2.x = 4;
+  s2.y = 0;
+  s2.z = 0;
+  g1.x = -18;
+  g1.z = 0;
+  s1.inventory = ['pistol'];
+  assert.equal(engine.handleFirePistol('s1', 0, -Math.PI / 2, 0), true);
+  assert.equal(s2.stunnedTimer, 10.0, 'Minion also gets 10s stun');
+  assert.equal(engine.buildSnapshotForPlayer('s2').myBlindTimer, 10.0);
+
+  // 5. AC-79: Shooting through closed wall does NOT hit, still consumes pistol & emits loud gunshot pulse
+  s2.stunnedTimer = 0;
+  engine.soundPulses = [];
+  s1.x = -6;
+  s1.z = 0; // central hallway
+  g1.x = -6;
+  g1.z = -7; // inside room behind north hallway wall (z = -2.0)
+  s1.inventory = ['pistol'];
+  assert.equal(engine.handleFirePistol('s1', 0, 0, 0), true); // yaw=0 faces -Z directly at wall
+  assert.equal(s1.inventory.length, 0, 'Missed/blocked shot still consumes one-time pistol');
+  assert.equal(g1.stunnedTimer, 0, 'Pistol cannot shoot through walls');
+  assert.equal(feedbacks[feedbacks.length - 1]?.hit, false);
+  assert.ok(
+    engine.soundPulses.some((sp) => sp.kind === 'gunshot' && sp.visibleToGhost),
+    'Missed/blocked shot still emits loud gunshot pulse visible to ghost',
+  );
+
+  // 6. AC-79 / V3.4-01: Closed door strictly blocks pistol shot
+  const d102 = MAP_DATA.doors.find((d) => d.id === 'door_102')!;
+  engine.doors.set('door_102', { id: 'door_102', state: 'closed', boltHp: 0 });
+  s1.x = d102.x;
+  s1.y = 0;
+  s1.z = d102.z + 1.4;
+  g1.x = d102.x;
+  g1.y = 0;
+  g1.z = d102.z - 2.0;
+  s1.inventory = ['pistol'];
+  assert.equal(engine.handleFirePistol('s1', 0, 0, 0), true);
+  assert.equal(g1.stunnedTimer, 0, 'Closed door must block pistol shot');
+
+  // 7. AC-79: Pistol hitting invisible Wraith breaks invisibility & applies 10s stun
+  const wraithEngine = new GameEngine(
+    [
+      { id: 'ws1', nickname: '阿明', role: 'survivor' },
+      { id: 'wg1', nickname: '水鬼', role: 'ghost' },
+    ],
+    'wraith',
+    'standard',
+    921,
+    { onToast: () => {}, onJumpscare: () => {}, onGameOver: () => {} },
+    'classic_dorm',
+  );
+  const ws1 = wraithEngine.players.get('ws1')!;
+  const wg1 = wraithEngine.players.get('wg1')!;
+  ws1.x = -5;
+  ws1.y = 0;
+  ws1.z = 0;
+  wg1.x = 3;
+  wg1.y = 0;
+  wg1.z = 0;
+  wg1.skill1Cd = 0;
+  assert.equal(wraithEngine.handleGhostSkill('wg1', 1), true);
+  assert.equal(wg1.invisible, true);
+  ws1.inventory = ['pistol'];
+  assert.equal(wraithEngine.handleFirePistol('ws1', 0, -Math.PI / 2, 0), true);
+  assert.equal(wg1.stunnedTimer, 10.0, 'Pistol stuns invisible Wraith for 10s');
+  assert.equal(wg1.invisible, false, 'Pistol hit breaks Wraith invisibility');
+  assert.ok(wg1.postRevealDelay > 0);
+
+  // 8. V3.4-01 Anti-Regression: Cross-level stair ray CANNOT shoot through solid 1F concrete floor slab
+  const campusEngine = new GameEngine(
+    [
+      { id: 'cs1', nickname: '阿明', role: 'survivor' },
+      { id: 'cg1', nickname: '宿管', role: 'ghost', isAi: true },
+    ],
+    'warden',
+    'standard',
+    922,
+    { onToast: () => {}, onJumpscare: () => {}, onGameOver: () => {} },
+    'abandoned_campus',
+  );
+  const cs1 = campusEngine.players.get('cs1')!;
+  const cg1 = campusEngine.players.get('cg1')!;
+  cs1.x = -3;
+  cs1.y = -2.16;
+  cs1.z = -38; // stair_teach_b1 midpoint
+  cg1.x = 0;
+  cg1.y = 0;
+  cg1.z = -22; // 1F teaching lobby above concrete slab
+  const dxSlab = cg1.x - cs1.x;
+  const dySlab = cg1.y + 1.35 - (cs1.y + 1.55);
+  const dzSlab = cg1.z - cs1.z;
+  const yawSlab = Math.atan2(-dxSlab, -dzSlab);
+  const pitchSlab = Math.atan2(dySlab, Math.hypot(dxSlab, dzSlab));
+  cs1.inventory = ['pistol'];
+  assert.equal(campusEngine.handleFirePistol('cs1', 0, yawSlab, pitchSlab), true);
+  assert.equal(cg1.stunnedTimer, 0, 'V3.4-01: Pistol ray must be blocked by solid 1F floor slab');
+
+  // 9. AC-79: AI patrolling ghost hit by pistol freezes completely for 10s (zero movement, zero catch)
+  cs1.x = 0;
+  cs1.y = 0;
+  cs1.z = 26;
+  cg1.x = 0;
+  cg1.y = 0;
+  cg1.z = 21;
+  cs1.inventory = ['pistol'];
+  assert.equal(campusEngine.handleFirePistol('cs1', 0, 0, 0), true);
+  assert.equal(cg1.stunnedTimer, 10.0);
+  // Place survivor right next to AI ghost and advance 5 seconds: AI ghost must stay frozen & not catch
+  cs1.x = cg1.x;
+  cs1.z = cg1.z + 1.0;
+  const frozenX = cg1.x;
+  const frozenZ = cg1.z;
+  for (let i = 0; i < 100; i++) {
+    campusEngine.step(0.05);
+  }
+  assert.equal(cg1.x, frozenX, 'AI ghost must not move while pistol-stunned');
+  assert.equal(cg1.z, frozenZ, 'AI ghost must not move while pistol-stunned');
+  assert.equal(cs1.status, 'alive', 'AI ghost must not catch adjacent survivor while pistol-stunned');
+  assert.ok(cg1.stunnedTimer >= 4.9 && cg1.stunnedTimer <= 5.1);
 });

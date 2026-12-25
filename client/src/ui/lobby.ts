@@ -205,6 +205,8 @@ export class LobbyUI {
     const me = lobby.players.find((p) => p.id === lobby.myPlayerId);
     const isHost = Boolean(me?.isHost);
     const selectedGhost = lobby.selectedGhostType ?? 'warden';
+    const selectedGhostDef = GHOST_DEFS[selectedGhost];
+    const isDesignatedGhost = !lobby.settings.useAiGhost && lobby.settings.ghostPlayerId === lobby.myPlayerId;
 
     this.root.innerHTML = `
       <div class="panel-card">
@@ -277,6 +279,13 @@ export class LobbyUI {
         </div>
 
         <div class="section-title">秘密预设厉鬼（若本局你当鬼将启用，人类开局不可见）</div>
+        ${
+          isDesignatedGhost
+            ? `<div id="lobby-ghost-assigned-banner" class="lobby-ghost-assigned-banner">
+                 本局房主已指定你为【主鬼】 · 下方已展开你所选厉鬼的专属技能（仅你可见，对人类保密）
+               </div>`
+            : ''
+        }
         <div class="ghost-grid">
           ${GHOST_LIST.map((gid) => {
             const g = GHOST_DEFS[gid];
@@ -286,6 +295,34 @@ export class LobbyUI {
                 <p>${esc(g.tagline)}</p>
               </button>`;
           }).join('')}
+        </div>
+
+        <div id="lobby-ghost-skills" class="lobby-ghost-skills ${isDesignatedGhost ? 'designated' : ''}" data-ghost="${selectedGhost}">
+          <div class="lgs-header">
+            <div class="lgs-title-group">
+              <strong style="color:${selectedGhostDef.accentColor}">${esc(selectedGhostDef.name)} · 专属技能</strong>
+              <span class="lgs-tagline">${esc(selectedGhostDef.tagline)}</span>
+            </div>
+            <span class="lgs-role-badge">${isDesignatedGhost ? '本局生效主鬼' : '当前选中预览'}</span>
+          </div>
+          <div class="lgs-grid">
+            <div class="lgs-skill-item">
+              <div class="lgs-skill-head">
+                <span class="lgs-key">[Q] 技能一</span>
+                <strong>${esc(selectedGhostDef.skill1.name)}</strong>
+                <span class="lgs-meta">冷却 ${selectedGhostDef.skill1.cooldownSec}s · 持续 ${selectedGhostDef.skill1.durationSec}s</span>
+              </div>
+              <p>${esc(selectedGhostDef.skill1.description)}</p>
+            </div>
+            <div class="lgs-skill-item">
+              <div class="lgs-skill-head">
+                <span class="lgs-key">[R] 技能二</span>
+                <strong>${esc(selectedGhostDef.skill2.name)}</strong>
+                <span class="lgs-meta">冷却 ${selectedGhostDef.skill2.cooldownSec}s · 持续 ${selectedGhostDef.skill2.durationSec}s</span>
+              </div>
+              <p>${esc(selectedGhostDef.skill2.description)}</p>
+            </div>
+          </div>
         </div>
 
         ${this.errorMsg ? `<div class="error-banner">${esc(this.errorMsg)}</div>` : ''}
