@@ -3,20 +3,24 @@ import test from 'node:test';
 import {
   BATTERY_MAX,
   BATTERY_RESTORE_AMOUNT,
+  CAMPUS_TRAPPED_BLEED_DURATION,
   DOOR_BOLT_HP,
   FINAL_GATE_DURATION,
   FLASH_BLIND_GHOST_DURATION,
   FLASH_STUN_MINION_DURATION,
+  FLOOR_HEIGHT,
   FUSE_REPAIR_DURATION,
   GHOST_DEFS,
+  MAP_BOARD_VIEW_DURATION,
   MAX_INVENTORY_SLOTS,
   MINION_MARK_DURATION,
   MINION_SLOW_DURATION,
   RESCUE_DURATION,
+  SPECTRAL_NODE_COOLDOWN,
   TRAPPED_BLEED_DURATION,
   type GhostType,
 } from '../shared/constants.js';
-import { MAP_DATA } from '../shared/mapData.js';
+import { ABANDONED_CAMPUS_MAP, MAP_DATA } from '../shared/mapData.js';
 import type { JumpscarePayload, MatchSummaryPayload } from '../shared/protocol.js';
 import { GameEngine, type MatchParticipantInit } from '../server/gameEngine.js';
 
@@ -395,4 +399,194 @@ test('AC-11 & F-05: AI patrolling ghost smoothly patrols across 2F -> East Stair
     minYSeen = Math.min(minYSeen, ai.y);
   }
   assert.ok(minYSeen < 0.5, `F-05: Expected AI ghost to descend East stairwell to 1F smoothly, minY=${minYSeen.toFixed(2)}`);
+});
+
+test('AC-26, AC-27, AC-28, AC-29, AC-30, AC-31: Abandoned Campus full mechanics (3 cells, B1 blast shutters, dual exits, spectral warp, 5s map board, 3 fuses + 28 items + AI patrol)', () => {
+  const summaries: MatchSummaryPayload[] = [];
+  const engine = new GameEngine(
+    [
+      { id: 'g1', nickname: '宿管鬼', role: 'ghost' },
+      { id: 's1', nickname: '舍友甲', role: 'survivor' },
+      { id: 's2', nickname: '舍友乙', role: 'survivor' },
+      { id: 's3', nickname: '舍友丙', role: 'survivor' },
+    ],
+    'warden',
+    'standard',
+    20260404,
+    {
+      onToast: () => {},
+      onJumpscare: () => {},
+      onGameOver: (s) => summaries.push(s),
+    },
+    'abandoned_campus',
+  );
+
+  // AC-31: Fixed 3 active fuse panels + 4 fuses + 28 items
+  assert.equal(engine.powerPanelsRequired, 3);
+  const activePanels = [...engine.fusePanels.values()].filter((p) => p.active);
+  assert.equal(activePanels.length, 3);
+  const spawnedFuses = [...engine.pickups.values()].filter((p) => p.kind === 'fuse');
+  assert.equal(spawnedFuses.length, 4);
+  const spawnedItems = [...engine.pickups.values()].filter((p) => p.kind === 'item');
+  assert.equal(spawnedItems.length, 28);
+
+  const g1 = engine.players.get('g1')!;
+  const s1 = engine.players.get('s1')!;
+  const s2 = engine.players.get('s2')!;
+  const s3 = engine.players.get('s3')!;
+
+  // AC-30: 5-second campus map board (Courtyard notice board)
+  const board = ABANDONED_CAMPUS_MAP.mapBoards[0];
+  s1.x = board.x;
+  s1.y = board.y;
+  s1.z = board.z + 1.0;
+  engine.handleInteractPress('s1');
+  assert.equal(s1.mapBoardTimer, MAP_BOARD_VIEW_DURATION);
+  const s1Snap = engine.buildSnapshotForPlayer('s1');
+  assert.equal(s1Snap.players.find((p) => p.id === 's1')?.mapBoardTimer, MAP_BOARD_VIEW_DURATION);
+  // Ghost type still hidden!
+  assert.equal(s1Snap.players.find((p) => p.id === 'g1')?.ghostType, undefined);
+  for (let i = 0; i < 105; i++) engine.step(0.05);
+  assert.equal(s1.mapBoardTimer, 0, 'Map board auto-closes after 5s');
+
+  // AC-27: B1 Blast Shutter starts open -> survivor drops it -> ghost bashes 3x (or Warden kicks 1x)
+  const blastWest = ABANDONED_CAMPUS_MAP.doors.find((d) => d.id === 'door_blast_west')!;
+  assert.equal(engine.doors.get('door_blast_west')?.state, 'open');
+  s1.x = blastWest.x - 1.2;
+  s1.y = -FLOOR_HEIGHT;
+  s1.z = blastWest.z;
+  engine.handleInteractPress('s1');
+  assert.equal(engine.doors.get('door_blast_west')?.state, 'bolted');
+  assert.equal(engine.doors.get('door_blast_west')?.boltHp, DOOR_BOLT_HP);
+
+  g1.x = blastWest.x + 1.2;
+  g1.y = -FLOOR_HEIGHT;
+  g1.z = blastWest.z;
+  g1.skill2Cd = 0;
+  assert.equal(engine.handleGhostSkill('g1', 2), true, 'Warden kick breaks B1 blast shutter in 1 hit');
+  assert.equal(engine.doors.get('door_blast_west')?.state, 'broken');
+
+  // Also test normal 3-hit bash on East Blast Shutter
+  const blastEast = ABANDONED_CAMPUS_MAP.doors.find((d) => d.id === 'door_blast_east')!;
+  s1.x = blastEast.x + 1.2;
+  s1.y = -FLOOR_HEIGHT;
+  s1.z = blastEast.z;
+  engine.handleInteractPress('s1');
+  assert.equal(engine.doors.get('door_blast_east')?.state, 'bolted');
+  g1.x = blastEast.x - 1.2;
+  g1.y = -FLOOR_HEIGHT;
+  g1.z = blastEast.z;
+  for (let h = 0; h < DOOR_BOLT_HP; h++) {
+    g1.attackCd = 0;
+    engine.handleGhostAttack('g1');
+  }
+  assert.equal(engine.doors.get('door_blast_east')?.state, 'broken');
+
+  // AC-29: Ghost 6 Spectral Nodes cross-zone warp + 18s cooldown (single 6-cycle traverses all regions)
+  const node0 = ABANDONED_CAMPUS_MAP.spectralNodes[0];
+  const expectedDest = ABANDONED_CAMPUS_MAP.spectralNodes[1];
+  g1.x = node0.x;
+  g1.y = node0.y;
+  g1.z = node0.z;
+  g1.spectralWarpCd = 0;
+  engine.handleInteractPress('g1');
+  assert.equal(g1.x, expectedDest.x);
+  assert.equal(g1.y, expectedDest.y);
+  assert.equal(g1.z, expectedDest.z);
+  assert.equal(g1.spectralWarpCd, SPECTRAL_NODE_COOLDOWN);
+
+  // AC-26: Nearest Detention Cell trapping (catch s2 near East Canteen -> traps in East Freezer with 75s timer!)
+  const eastCell = ABANDONED_CAMPUS_MAP.detentionCells.find((c) => c.id === 'cell_canteen')!;
+  s2.x = 38.0;
+  s2.y = 0;
+  s2.z = 14.0;
+  g1.x = 38.5;
+  g1.y = 0;
+  g1.z = 14.0;
+  g1.attackCd = 0;
+  assert.equal(engine.handleGhostAttack('g1'), true);
+  assert.equal(s2.status, 'trapped');
+  assert.equal(s2.trappedCellId, 'cell_canteen');
+  assert.equal(s2.trappedTimer, CAMPUS_TRAPPED_BLEED_DURATION);
+  assert.equal(s2.x, eastCell.trapPoint.x);
+
+  // Rescue s2 from East Freezer door (4s channel)
+  const freezerDoor = ABANDONED_CAMPUS_MAP.doors.find((d) => d.id === eastCell.doorId)!;
+  s1.x = freezerDoor.x - 1.0;
+  s1.y = 0;
+  s1.z = freezerDoor.z;
+  engine.handleInteractPress('s1');
+  for (let i = 0; i < Math.ceil(RESCUE_DURATION / 0.05) + 3; i++) {
+    engine.step(0.05);
+  }
+  assert.equal(s2.status, 'alive');
+  assert.equal(s2.hasBeenTrapped, true);
+
+  // AC-28: Dual Linked Exit Gates — activate at NE Backhill Gate -> opens BOTH gates -> escape via South & NE gates!
+  engine.phase = 'KEY_HUNT';
+  engine.hasGateKey = true;
+  engine.hasGatePassword = true;
+  const neGate = ABANDONED_CAMPUS_MAP.exitGates[1];
+  const southGate = ABANDONED_CAMPUS_MAP.exitGates[0];
+  s1.x = neGate.controlPoint.x;
+  s1.y = neGate.controlPoint.y;
+  s1.z = neGate.controlPoint.z;
+  engine.handleInteractPress('s1');
+  assert.equal(engine.phase, 'FINAL_ESCAPE');
+  for (let i = 0; i < Math.ceil(FINAL_GATE_DURATION / 0.05) + 5; i++) {
+    engine.step(0.05);
+  }
+  assert.equal(engine.finalGateOpen, true);
+
+  // s1 escapes through NE Backhill Gate, s2 & s3 escape through South Main Gate
+  s1.x = 60.0;
+  s1.y = 0;
+  s1.z = -34.0;
+  s2.x = 0.0;
+  s2.y = 0;
+  s2.z = 50.5;
+  s3.x = 0.0;
+  s3.y = 0;
+  s3.z = 50.5;
+  engine.step(0.05);
+  assert.equal(s1.status, 'escaped');
+  assert.equal(s2.status, 'escaped');
+  assert.equal(s3.status, 'escaped');
+  assert.equal(summaries.length, 1);
+  assert.equal(summaries[0].winner, 'survivors');
+
+  // AC-31 & V2-06: AI patrol on Abandoned Campus traverses ALL 3 FLOORS (1F -> 2F -> Skybridge -> 1F -> B1 -> 1F) without stalling
+  const aiEngine = new GameEngine(
+    [
+      { id: 'solo', nickname: '独狼', role: 'survivor' },
+      { id: 'ai_ghost', nickname: '巡校厉鬼（AI）', role: 'ghost', isAi: true },
+    ],
+    'warden',
+    'standard',
+    999,
+    { onToast: () => {}, onJumpscare: () => {}, onGameOver: () => {} },
+    'abandoned_campus',
+  );
+  // Move solo survivor far into a safe corner so AI patrols unimpeded across full 3-floor loop
+  const solo = aiEngine.players.get('solo')!;
+  solo.x = -54;
+  solo.y = 0;
+  solo.z = 16;
+  solo.hidingSpotId = 'ch_d1_warden_w';
+
+  const ai = aiEngine.players.get('ai_ghost')!;
+  let minY = ai.y;
+  let maxY = ai.y;
+  let returnedTo1FAfterB1 = false;
+  let sawB1 = false;
+  for (let i = 0; i < 2400; i++) {
+    aiEngine.step(0.05);
+    minY = Math.min(minY, ai.y);
+    maxY = Math.max(maxY, ai.y);
+    if (ai.y < -3.0) sawB1 = true;
+    if (sawB1 && Math.abs(ai.y) < 0.2) returnedTo1FAfterB1 = true;
+  }
+  assert.ok(maxY > 3.2, `V2-06: Expected campus AI ghost to patrol 2F (+3.6m), maxY=${maxY.toFixed(2)}`);
+  assert.ok(minY < -3.2, `V2-06: Expected campus AI ghost to patrol B1 (-3.6m), minY=${minY.toFixed(2)}`);
+  assert.equal(returnedTo1FAfterB1, true, 'V2-06: Campus AI ghost must climb smoothly back from B1 to 1F without stalling');
 });

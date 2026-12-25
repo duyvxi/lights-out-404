@@ -1,4 +1,13 @@
-import { DURATION_PRESETS, GHOST_DEFS, GHOST_LIST, type DurationPreset, type GhostType } from '../../../shared/constants.js';
+import {
+  DURATION_PRESETS,
+  GHOST_DEFS,
+  GHOST_LIST,
+  MAP_LIST,
+  MAP_META,
+  type DurationPreset,
+  type GhostType,
+  type MapId,
+} from '../../../shared/constants.js';
 import type { RoomLobbySnapshot, RoomSettings } from '../../../shared/protocol.js';
 import type { SavedSession } from '../network.js';
 
@@ -50,7 +59,7 @@ export class LobbyUI {
 
   setConnectionStatus(connected: boolean, label?: string): void {
     this.wsConnected = connected;
-    if (label) this.statusLabel = label;
+    if (label !== undefined) this.statusLabel = label;
     if (!this.lobby) this.render();
   }
 
@@ -102,7 +111,7 @@ export class LobbyUI {
       <div class="panel-card">
         <h1 class="game-title">熄灯 404</h1>
         <p class="game-subtitle">
-          深夜封锁的大学老宿舍楼 · 3D 复古 VHS 1vN 非对称恐怖追杀 · 阵亡倒戈化作“伥鬼”反杀舍友<br/>
+          午夜封校 · 废弃老校区三层立体综合体（6.9 倍超大场景）+ 经典 404 宿舍楼 · 3D 复古 VHS 1vN 恐怖追杀<br/>
           联机状态：${this.wsConnected ? `<span style="color:#9ee8a6">● ${esc(this.statusLabel || '已连接服务器')}</span>` : `<span style="color:#f5b942">● ${esc(this.statusLabel || '正在连接服务器...')}</span>`}
         </p>
 
@@ -133,10 +142,10 @@ export class LobbyUI {
 
         <div class="section-title">03 / 三段式逃生速览（10 秒上手）</div>
         <p class="game-subtitle" style="margin:6px 0 0">
-          ① <b>通电</b>：搜寻保险丝并拉起发红光的配电闸（发声引鬼） →
+          ① <b>跨区通电</b>：搜寻保险丝并拉起 3 处跨区配电闸（中庭公告栏/值班室按 E 可看 5 秒平面图，B1 管廊可拉下防爆铁闸拦鬼） →
           ② <b>寻钥破码</b>：找到宿管大门钥匙与门禁密码（团队共享） →
-          ③ <b>终局冲门</b>：拉响 1F 大铁门 30 秒红灯警报，顶着狂暴厉鬼冲出大门！<br/>
-          * 被抓首次困入 1F 禁闭小黑屋等待队友营救；彻底阵亡将<b>倒戈化作伥鬼</b>纠缠减速舍友并为主鬼报点！
+          ③ <b>双门冲刺</b>：拉响终局 30 秒红灯警报，正南主校门与东北后山铁栅门同步开启！<br/>
+          * 被抓首次就近关入 3 处关押点之一等待营救；彻底阵亡将<b>倒戈化作伥鬼</b>纠缠减速舍友并为主鬼报点！
         </p>
       </div>
     `;
@@ -205,6 +214,19 @@ export class LobbyUI {
               </div>`,
             )
             .join('')}
+        </div>
+
+        <div class="section-title">选择场景地图${isHost ? '（房主可切换）' : '（由房主选定）'}</div>
+        <div class="map-grid">
+          ${MAP_LIST.map((mid) => {
+            const m = MAP_META[mid];
+            const selected = (lobby.settings.mapId ?? 'abandoned_campus') === mid;
+            return `
+              <button class="map-card ${selected ? 'selected' : ''}" data-map="${mid}" ${isHost ? '' : 'disabled'}>
+                <h4><span>${esc(m.name)}</span><span class="map-badge">${esc(m.badge)}</span></h4>
+                <p>${esc(m.description)}</p>
+              </button>`;
+          }).join('')}
         </div>
 
         <div class="section-title">对局设置${isHost ? '（房主可调）' : '（仅房主可修改）'}</div>
@@ -289,6 +311,14 @@ export class LobbyUI {
     this.root.querySelector('#chk-ai-ghost')?.addEventListener('change', (e) => {
       const checked = (e.target as HTMLInputElement).checked;
       this.cb.onUpdateSettings({ useAiGhost: checked });
+    });
+
+    this.root.querySelectorAll('.map-card').forEach((card) => {
+      card.addEventListener('click', () => {
+        if (!isHost) return;
+        const mid = card.getAttribute('data-map') as MapId;
+        this.cb.onUpdateSettings({ mapId: mid });
+      });
     });
 
     this.root.querySelectorAll('.ghost-card').forEach((card) => {

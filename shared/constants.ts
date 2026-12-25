@@ -1,4 +1,26 @@
 export type GhostType = 'warden' | 'mimic' | 'wraith' | 'blind';
+export type MapId = 'abandoned_campus' | 'classic_dorm';
+export const DEFAULT_MAP_ID: MapId = 'abandoned_campus';
+export const MAP_LIST: MapId[] = ['abandoned_campus', 'classic_dorm'];
+
+export const MAP_META: Record<
+  MapId,
+  { id: MapId; name: string; badge: string; description: string }
+> = {
+  abandoned_campus: {
+    id: 'abandoned_campus',
+    name: '午夜封校 · 废弃老校区',
+    badge: '6.9× 三层立体大图',
+    description: '雾夜中庭 + 老宿舍楼(含404) + 教学楼阶梯教室/标本室 + 旧食堂/迷雾大澡堂 + B1锅炉管廊，双逃生门',
+  },
+  classic_dorm: {
+    id: 'classic_dorm',
+    name: '经典 404 老宿舍楼',
+    badge: '紧凑双层小图',
+    description: '44m×26m 紧凑双层宿舍楼，适合 2 人快速热身与贴脸短局',
+  },
+};
+
 export type ItemType =
   | 'flash_bulb'
   | 'alarm_clock'
@@ -72,7 +94,11 @@ export const MINION_MARK_DURATION = 5.0;
 export const FUSE_REPAIR_DURATION = 6.0;
 export const RESCUE_DURATION = 4.0;
 export const TRAPPED_BLEED_DURATION = 60.0;
+export const CAMPUS_TRAPPED_BLEED_DURATION = 75.0;
 export const FINAL_GATE_DURATION = 30.0;
+export const SPECTRAL_NODE_COOLDOWN = 18.0;
+export const SPECTRAL_NODE_RANGE = 2.8;
+export const MAP_BOARD_VIEW_DURATION = 5.0;
 
 export const FLASH_BLIND_GHOST_DURATION = 3.0;
 export const FLASH_STUN_MINION_DURATION = 4.0;

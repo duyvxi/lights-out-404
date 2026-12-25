@@ -615,6 +615,105 @@ body {
   margin: auto 0;
 }
 
+/* ==================== 5-Second Campus Blueprint Overlay ==================== */
+#map-board-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 22;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  pointer-events: none;
+  background: rgba(2, 6, 4, 0.45);
+}
+
+.map-board-card {
+  width: min(540px, 92vw);
+  max-height: 78vh;
+  background: rgba(12, 18, 14, 0.94);
+  border: 2px solid rgba(158, 232, 166, 0.55);
+  box-shadow: 0 12px 44px rgba(0, 0, 0, 0.9);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.map-board-header {
+  font-size: 12px;
+  font-weight: 700;
+  color: #fde68a;
+  text-align: center;
+  letter-spacing: 0.5px;
+}
+
+#map-board-canvas {
+  width: 100%;
+  height: auto;
+  max-height: 58vh;
+  object-fit: contain;
+  border: 1px solid rgba(158, 232, 166, 0.3);
+}
+
+.map-board-legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px 12px;
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.map-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 10px;
+}
+
+.map-card {
+  text-align: left;
+  padding: 10px 12px;
+  background: rgba(12, 18, 16, 0.88);
+  border: 1px solid var(--border-rust);
+  color: var(--text-main);
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.map-card.selected {
+  border-color: var(--phosphor);
+  box-shadow: 0 0 12px rgba(158, 232, 166, 0.25);
+  background: rgba(18, 34, 24, 0.92);
+}
+
+.map-card:disabled {
+  opacity: 0.68;
+  cursor: not-allowed;
+}
+
+.map-card h4 {
+  margin: 0 0 4px;
+  font-size: 13px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+
+.map-badge {
+  font-size: 10px;
+  padding: 2px 6px;
+  border: 1px solid rgba(158, 232, 166, 0.45);
+  color: #9ee8a6;
+}
+
+.map-card p {
+  margin: 0;
+  font-size: 11px;
+  color: var(--text-dim);
+  line-height: 1.45;
+}
+
 .game-title {
   margin: 0;
   font-size: clamp(26px, 5vw, 38px);

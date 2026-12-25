@@ -1,9 +1,75 @@
-import { FLOOR_HEIGHT, PLAYER_RADIUS } from './constants.js';
-import { MAP_DATA, type DoorDef, type WallBox } from './mapData.js';
+import { FLOOR_HEIGHT, PLAYER_EYE_HEIGHT, PLAYER_RADIUS } from './constants.js';
+import { CLASSIC_DORM_MAP, getFloorLevel, type DoorDef, type DormMapData, type WallBox } from './mapData.js';
 import type { DoorState } from './protocol.js';
 
 export interface DoorStateLookup {
   getDoorState(doorId: string): DoorState;
+}
+
+const GRID_CELL_SIZE = 8.0;
+
+interface SpatialWallGrid {
+  cells: Map<string, WallBox[]>;
+}
+
+const wallGridCache = new WeakMap<DormMapData, SpatialWallGrid>();
+
+function cellKey(cx: number, cz: number): string {
+  return `${cx},${cz}`;
+}
+
+function getWallGrid(map: DormMapData): SpatialWallGrid {
+  let grid = wallGridCache.get(map);
+  if (grid) return grid;
+
+  const cells = new Map<string, WallBox[]>();
+  for (const w of map.walls) {
+    const minCx = Math.floor(w.minX / GRID_CELL_SIZE);
+    const maxCx = Math.floor(w.maxX / GRID_CELL_SIZE);
+    const minCz = Math.floor(w.minZ / GRID_CELL_SIZE);
+    const maxCz = Math.floor(w.maxZ / GRID_CELL_SIZE);
+    for (let cx = minCx; cx <= maxCx; cx++) {
+      for (let cz = minCz; cz <= maxCz; cz++) {
+        const key = cellKey(cx, cz);
+        let bucket = cells.get(key);
+        if (!bucket) {
+          bucket = [];
+          cells.set(key, bucket);
+        }
+        bucket.push(w);
+      }
+    }
+  }
+  grid = { cells };
+  wallGridCache.set(map, grid);
+  return grid;
+}
+
+function queryNearbyWalls(map: DormMapData, x: number, z: number, radius: number): WallBox[] {
+  const grid = getWallGrid(map);
+  const minCx = Math.floor((x - radius) / GRID_CELL_SIZE);
+  const maxCx = Math.floor((x + radius) / GRID_CELL_SIZE);
+  const minCz = Math.floor((z - radius) / GRID_CELL_SIZE);
+  const maxCz = Math.floor((z + radius) / GRID_CELL_SIZE);
+
+  if (minCx === maxCx && minCz === maxCz) {
+    return grid.cells.get(cellKey(minCx, minCz)) ?? [];
+  }
+  const seen = new Set<string>();
+  const out: WallBox[] = [];
+  for (let cx = minCx; cx <= maxCx; cx++) {
+    for (let cz = minCz; cz <= maxCz; cz++) {
+      const bucket = grid.cells.get(cellKey(cx, cz));
+      if (!bucket) continue;
+      for (const w of bucket) {
+        if (!seen.has(w.id)) {
+          seen.add(w.id);
+          out.push(w);
+        }
+      }
+    }
+  }
+  return out;
 }
 
 export function getDoorWallBox(door: DoorDef): WallBox {
@@ -18,28 +84,43 @@ export function getDoorWallBox(door: DoorDef): WallBox {
     minZ: door.orientation === 'EW' ? door.z - halfT : door.z - halfW,
     maxZ: door.orientation === 'EW' ? door.z + halfT : door.z + halfW,
     yMin,
-    yMax: yMin + 2.4,
-    material: 'dark_wood',
+    yMax: yMin + 2.5,
+    material: door.isBlastShutter ? 'iron' : 'dark_wood',
+    blocksStandingSight: true,
   };
 }
 
-export function computeFloorElevation(x: number, currentY: number, z: number): number {
-  for (const ramp of MAP_DATA.stairs) {
-    if (x >= ramp.minX && x <= ramp.maxX && z >= ramp.zTop && z <= ramp.zBottom) {
-      const t = (ramp.zBottom - z) / (ramp.zBottom - ramp.zTop);
+export function computeFloorElevation(
+  x: number,
+  currentY: number,
+  z: number,
+  map: DormMapData = CLASSIC_DORM_MAP,
+): number {
+  // 1. Check all stair ramps first (V2-02: require single-step elevation continuity <= 1.2m to prevent pit-drop teleports!)
+  for (const ramp of map.stairs) {
+    if (x >= ramp.minX && x <= ramp.maxX && z >= ramp.minZ && z <= ramp.maxZ) {
+      const coord = ramp.axis === 'X' ? x : z;
+      const denom = ramp.endCoord - ramp.startCoord;
+      const t = Math.abs(denom) > 1e-6 ? (coord - ramp.startCoord) / denom : 0;
       const clamped = Math.max(0, Math.min(1, t));
-      return clamped * FLOOR_HEIGHT;
+      const rampY = ramp.yStart + clamped * (ramp.yEnd - ramp.yStart);
+      if (Math.abs(rampY - currentY) > 1.2) continue;
+      return rampY;
     }
   }
-  // North landings behind the ramp top are strictly 2F
-  if ((x <= -18.8 || x >= 18.8) && z < -9.8) {
-    return FLOOR_HEIGHT;
+
+  // 2. Check explicit stair landing zones
+  for (const l of map.landings) {
+    if (x >= l.minX && x <= l.maxX && z >= l.minZ && z <= l.maxZ) {
+      if (l.snapTolerance === undefined || Math.abs(currentY - l.y) <= l.snapTolerance) {
+        return l.y;
+      }
+    }
   }
-  // South landings at the ramp bottom are strictly 1F
-  if ((x <= -18.8 || x >= 18.8) && z > 1.6) {
-    return 0;
-  }
-  return currentY >= FLOOR_HEIGHT * 0.5 ? FLOOR_HEIGHT : 0;
+
+  // 3. Snap cleanly to nearest discrete floor level (-3.6, 0, +3.6)
+  const level = getFloorLevel(currentY);
+  return level * FLOOR_HEIGHT;
 }
 
 function resolveCircleAABB(
@@ -68,7 +149,6 @@ function resolveCircleAABB(
     };
   }
 
-  // Center is inside AABB: push out along minimum penetration axis
   const leftPen = Math.abs(x - box.minX);
   const rightPen = Math.abs(box.maxX - x);
   const topPen = Math.abs(z - box.minZ);
@@ -78,6 +158,10 @@ function resolveCircleAABB(
   if (minPen === rightPen) return { x: box.maxX + radius, z, hit: true };
   if (minPen === topPen) return { x, z: box.minZ - radius, hit: true };
   return { x, z: box.maxZ + radius, hit: true };
+}
+
+function wallOverlapsBody(wall: WallBox, footY: number): boolean {
+  return wall.yMax > footY + 0.15 && wall.yMin < footY + 1.65;
 }
 
 export interface MoveResult {
@@ -96,8 +180,8 @@ export function moveWithCollision(
   doorLookup: DoorStateLookup,
   exitGateOpen: boolean,
   radius: number = PLAYER_RADIUS,
+  map: DormMapData = CLASSIC_DORM_MAP,
 ): MoveResult {
-  // Sub-step large moves to prevent tunneling through thin walls
   const totalDist = Math.hypot(dx, dz);
   const steps = Math.max(1, Math.ceil(totalDist / 0.2));
   const stepDx = dx / steps;
@@ -111,13 +195,13 @@ export function moveWithCollision(
   for (let s = 0; s < steps; s++) {
     x += stepDx;
     z += stepDz;
-    y = computeFloorElevation(x, y, z);
-    const activeFloor: 0 | 1 = y >= FLOOR_HEIGHT * 0.5 ? 1 : 0;
+    y = computeFloorElevation(x, y, z, map);
+    const activeFloor = getFloorLevel(y);
 
-    // 2 solver iterations for smooth corner sliding
     for (let iter = 0; iter < 2; iter++) {
-      for (const wall of MAP_DATA.walls) {
-        if (wall.floor !== -1 && wall.floor !== activeFloor) continue;
+      const nearbyWalls = queryNearbyWalls(map, x, z, radius + 0.5);
+      for (const wall of nearbyWalls) {
+        if (!wallOverlapsBody(wall, y)) continue;
         const res = resolveCircleAABB(x, z, radius, wall);
         if (res.hit) {
           x = res.x;
@@ -126,8 +210,8 @@ export function moveWithCollision(
         }
       }
 
-      // Closed or bolted doors block movement
-      for (const door of MAP_DATA.doors) {
+      // Closed or bolted doors (including dropped B1 blast shutters) block movement
+      for (const door of map.doors) {
         if (door.floor !== activeFloor) continue;
         const state = doorLookup.getDoorState(door.id);
         if (state === 'closed' || state === 'bolted') {
@@ -140,18 +224,21 @@ export function moveWithCollision(
         }
       }
 
-      // Exit shutter gate blocks movement until fully open
-      if (!exitGateOpen && activeFloor === 0) {
-        const res = resolveCircleAABB(x, z, radius, MAP_DATA.exitGateWallBox);
-        if (res.hit) {
-          x = res.x;
-          z = res.z;
-          collided = true;
+      // All exit gates block movement until fully open
+      if (!exitGateOpen) {
+        for (const gate of map.exitGates) {
+          if (!wallOverlapsBody(gate.wallBox, y)) continue;
+          const res = resolveCircleAABB(x, z, radius, gate.wallBox);
+          if (res.hit) {
+            x = res.x;
+            z = res.z;
+            collided = true;
+          }
         }
       }
     }
 
-    y = computeFloorElevation(x, y, z);
+    y = computeFloorElevation(x, y, z, map);
   }
 
   return { x, y, z, collided };
@@ -162,10 +249,11 @@ export function isPointBlocked(
   y: number,
   z: number,
   radius: number = PLAYER_RADIUS,
+  map: DormMapData = CLASSIC_DORM_MAP,
 ): boolean {
-  const activeFloor: 0 | 1 = y >= FLOOR_HEIGHT * 0.5 ? 1 : 0;
-  for (const wall of MAP_DATA.walls) {
-    if (wall.floor !== -1 && wall.floor !== activeFloor) continue;
+  const nearbyWalls = queryNearbyWalls(map, x, z, radius + 0.5);
+  for (const wall of nearbyWalls) {
+    if (!wallOverlapsBody(wall, y)) continue;
     const res = resolveCircleAABB(x, z, radius, wall);
     if (res.hit) return true;
   }
@@ -180,24 +268,30 @@ export function hasLineOfSight(
   by: number,
   bz: number,
   doorLookup: DoorStateLookup,
+  map: DormMapData = CLASSIC_DORM_MAP,
+  eyeHeightA: number = PLAYER_EYE_HEIGHT,
+  eyeHeightB: number = PLAYER_EYE_HEIGHT,
 ): boolean {
   if (Math.abs(ay - by) > 2.2) return false;
   const dist = Math.hypot(bx - ax, bz - az);
   if (dist < 0.05) return true;
-  const samples = Math.ceil(dist / 0.35);
-  const floor: 0 | 1 = ((ay + by) / 2) >= FLOOR_HEIGHT * 0.5 ? 1 : 0;
+  const samples = Math.ceil(dist / 0.2);
+  const floor = getFloorLevel((ay + by) / 2);
 
   for (let i = 1; i < samples; i++) {
     const t = i / samples;
     const sx = ax + (bx - ax) * t;
     const sz = az + (bz - az) * t;
-    for (const wall of MAP_DATA.walls) {
-      if (wall.floor !== -1 && wall.floor !== floor) continue;
+    const rayY = ay + eyeHeightA + (by + eyeHeightB - (ay + eyeHeightA)) * t;
+
+    const nearbyWalls = queryNearbyWalls(map, sx, sz, 0.2);
+    for (const wall of nearbyWalls) {
+      if (rayY < wall.yMin || rayY > wall.yMax) continue;
       if (sx >= wall.minX && sx <= wall.maxX && sz >= wall.minZ && sz <= wall.maxZ) {
         return false;
       }
     }
-    for (const door of MAP_DATA.doors) {
+    for (const door of map.doors) {
       if (door.floor !== floor) continue;
       const st = doorLookup.getDoorState(door.id);
       if (st === 'closed' || st === 'bolted') {

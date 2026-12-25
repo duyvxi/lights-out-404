@@ -6,6 +6,7 @@ import {
   BATTERY_MAX,
   BATTERY_RESTORE_AMOUNT,
   CATCH_RANGE,
+  CROUCH_EYE_HEIGHT,
   DOOR_BOLT_HP,
   DRINK_BOOST_DURATION,
   DRINK_BOOST_MULT,
@@ -21,6 +22,7 @@ import {
   GHOST_FINAL_RAGE_MULT,
   INTERACT_RANGE,
   ITEM_DEFS,
+  MAP_BOARD_VIEW_DURATION,
   MAX_INVENTORY_SLOTS,
   MINION_ATTACK_COOLDOWN,
   MINION_ATTACK_RANGE,
@@ -28,7 +30,10 @@ import {
   MINION_MARK_DURATION,
   MINION_SLOW_DURATION,
   MINION_SLOW_MULT,
+  PLAYER_EYE_HEIGHT,
   RESCUE_DURATION,
+  SPECTRAL_NODE_COOLDOWN,
+  SPECTRAL_NODE_RANGE,
   STAMINA_DRAIN_PER_SEC,
   STAMINA_MAX,
   STAMINA_REGEN_PER_SEC,
@@ -38,12 +43,20 @@ import {
   TALISMAN_ESCAPE_DURATION,
   TALISMAN_ESCAPE_MULT,
   TALISMAN_GHOST_STUN,
-  TRAPPED_BLEED_DURATION,
   type DurationPreset,
   type GhostType,
   type ItemType,
+  type MapId,
 } from '../shared/constants.js';
-import { getRoomAt, MAP_DATA, type DoorDef } from '../shared/mapData.js';
+import {
+  getFloorLabel,
+  getFloorLevel,
+  getMapData,
+  getRoomAt,
+  type DoorDef,
+  type DormMapData,
+  type ExitGateDef,
+} from '../shared/mapData.js';
 import { distance3D, hasLineOfSight, moveWithCollision, type DoorStateLookup } from '../shared/physics.js';
 import type {
   ActiveHorrorEvent,
@@ -96,7 +109,9 @@ export interface InternalPlayer {
   hasFuse: boolean;
   hidingSpotId: string | null;
   trappedTimer: number;
+  trappedCellId: string | null;
   hasBeenTrapped: boolean;
+  mapBoardTimer: number;
   // Ghost & status timers
   ghostType: GhostType;
   invisible: boolean;
@@ -110,6 +125,7 @@ export interface InternalPlayer {
   skill1Cd: number;
   skill2Cd: number;
   attackCd: number;
+  spectralWarpCd: number;
   stunnedTimer: number;
   slowedTimer: number;
   speedBoostTimer: number;
@@ -154,7 +170,7 @@ export interface MatchParticipantInit {
   connected?: boolean;
 }
 
-const ITEM_POOL: ItemType[] = [
+const BASE_ITEM_POOL: ItemType[] = [
   'flash_bulb',
   'flash_bulb',
   'alarm_clock',
@@ -171,11 +187,24 @@ const ITEM_POOL: ItemType[] = [
   'battery',
 ];
 
+const ZONE_GROUP_LABELS: Record<string, string> = {
+  dorm: '西区老宿舍楼',
+  teaching: '北区废弃教学楼',
+  canteen: '东区旧食堂',
+  bathhouse: '东区迷雾大澡堂',
+  courtyard: '中央雾夜中庭',
+  basement: 'B1 地下锅炉管廊',
+  skybridge: '2F 玻璃空中连廊',
+  backhill: '东北后山小道',
+};
+
 export class GameEngine implements DoorStateLookup {
   readonly seed: number;
   readonly rng: SeededRng;
   readonly preset: DurationPreset;
   readonly ghostType: GhostType;
+  readonly mapId: MapId;
+  readonly map: DormMapData;
   readonly callbacks: EngineCallbacks;
 
   tickCount = 0;
@@ -214,17 +243,20 @@ export class GameEngine implements DoorStateLookup {
     preset: DurationPreset,
     seed: number,
     callbacks: EngineCallbacks,
+    mapId: MapId = 'classic_dorm',
   ) {
     this.seed = seed;
     this.rng = new SeededRng(seed);
     this.preset = preset;
     this.ghostType = ghostType;
+    this.mapId = mapId;
+    this.map = getMapData(mapId);
     this.callbacks = callbacks;
 
     const presetCfg = DURATION_PRESETS[preset];
     this.remainingSec = presetCfg.matchLimitSec;
     this.nextHorrorEventIn = this.rng.range(presetCfg.eventMinIntervalSec * 0.7, presetCfg.eventMaxIntervalSec * 0.85);
-    this.powerPanelsRequired = participants.length >= 4 ? 3 : 2;
+    this.powerPanelsRequired = this.map.fusePanelsRequiredOverride ?? (participants.length >= 4 ? 3 : 2);
 
     this.initDoors();
     this.initPanelsAndPickups();
@@ -233,24 +265,39 @@ export class GameEngine implements DoorStateLookup {
 
   private initDoors(): void {
     const blockableDoors: DoorDef[] = [];
-    for (const d of MAP_DATA.doors) {
-      this.doors.set(d.id, { id: d.id, state: 'closed', boltHp: 0 });
-      if (d.canInitialBlock && !d.isCellDoor) {
+    for (const d of this.map.doors) {
+      // B1 blast shutters start OPEN so survivors can slam them down during a chase!
+      const initialState: DoorState = d.isBlastShutter ? 'open' : 'closed';
+      this.doors.set(d.id, { id: d.id, state: initialState, boltHp: 0 });
+      if (d.canInitialBlock && !d.isCellDoor && !d.isBlastShutter) {
         blockableDoors.push(d);
       }
     }
-    // Randomly bolt 2 non-critical dorm doors per match
-    const chosenBlocked = this.rng.shuffle(blockableDoors).slice(0, 2);
+    const chosenBlocked = this.rng.shuffle(blockableDoors).slice(0, Math.min(2, blockableDoors.length));
     for (const d of chosenBlocked) {
       this.doors.set(d.id, { id: d.id, state: 'bolted', boltHp: DOOR_BOLT_HP });
     }
   }
 
   private initPanelsAndPickups(): void {
-    // 1. Activate N random fuse panels out of 5 candidates
-    const shuffledPanels = this.rng.shuffle(MAP_DATA.fusePanelSpots);
-    const activeIds = new Set(shuffledPanels.slice(0, this.powerPanelsRequired).map((p) => p.id));
-    for (const p of MAP_DATA.fusePanelSpots) {
+    // 1. Activate N random fuse panels, preferring distinct zoneGroups when available (spread across campus!)
+    const shuffledPanels = this.rng.shuffle(this.map.fusePanelSpots);
+    const chosenPanels: typeof shuffledPanels = [];
+    const seenZones = new Set<string>();
+    for (const p of shuffledPanels) {
+      if (chosenPanels.length >= this.powerPanelsRequired) break;
+      if (!seenZones.has(p.zoneGroup)) {
+        seenZones.add(p.zoneGroup);
+        chosenPanels.push(p);
+      }
+    }
+    for (const p of shuffledPanels) {
+      if (chosenPanels.length >= this.powerPanelsRequired) break;
+      if (!chosenPanels.includes(p)) chosenPanels.push(p);
+    }
+
+    const activeIds = new Set(chosenPanels.map((p) => p.id));
+    for (const p of this.map.fusePanelSpots) {
       this.fusePanels.set(p.id, {
         id: p.id,
         roomId: p.roomId,
@@ -263,7 +310,7 @@ export class GameEngine implements DoorStateLookup {
     }
 
     // 2. Spawn N + 1 fuses
-    const fuseSpots = this.rng.shuffle(MAP_DATA.lootSpots.filter((s) => s.tier === 'fuse'));
+    const fuseSpots = this.rng.shuffle(this.map.lootSpots.filter((s) => s.tier === 'fuse'));
     for (let i = 0; i < Math.min(this.powerPanelsRequired + 1, fuseSpots.length); i++) {
       const spot = fuseSpots[i];
       this.pickups.set(`pickup_fuse_${i}`, {
@@ -277,12 +324,14 @@ export class GameEngine implements DoorStateLookup {
       });
     }
 
-    // 3. Spawn 1 Gate Key + 1 Gate Password on distinct rooms (prefer different floors)
-    const keyFloor0 = this.rng.shuffle(MAP_DATA.lootSpots.filter((s) => s.tier === 'key' && s.floor === 0));
-    const keyFloor1 = this.rng.shuffle(MAP_DATA.lootSpots.filter((s) => s.tier === 'key' && s.floor === 1));
-    const swapFloors = this.rng.next() > 0.5;
-    const keySpot = swapFloors ? keyFloor0[0] : keyFloor1[0];
-    const passSpot = swapFloors ? keyFloor1[0] : keyFloor0[0];
+    // 3. Spawn 1 Gate Key + 1 Gate Password on distinct rooms (and different floors whenever possible)
+    const keySpots = this.rng.shuffle(this.map.lootSpots.filter((s) => s.tier === 'key'));
+    const keySpot = keySpots[0];
+    const passSpot =
+      keySpots.find((s) => s.floor !== keySpot.floor && s.roomId !== keySpot.roomId) ??
+      keySpots.find((s) => s.roomId !== keySpot.roomId) ??
+      keySpots[1] ??
+      keySpot;
 
     this.pickups.set('pickup_key', {
       id: 'pickup_key',
@@ -303,10 +352,15 @@ export class GameEngine implements DoorStateLookup {
       taken: false,
     });
 
-    // 4. Spawn 14 dorm items across item candidate spots
-    const itemSpots = this.rng.shuffle(MAP_DATA.lootSpots.filter((s) => s.tier === 'item'));
-    const items = this.rng.shuffle(ITEM_POOL);
-    for (let i = 0; i < Math.min(items.length, itemSpots.length); i++) {
+    // 4. Spawn map.itemSpawnCount items (14 classic / 28 campus)
+    const itemSpots = this.rng.shuffle(this.map.lootSpots.filter((s) => s.tier === 'item'));
+    const targetCount = Math.min(this.map.itemSpawnCount, itemSpots.length);
+    const expandedPool: ItemType[] = [];
+    while (expandedPool.length < targetCount) {
+      expandedPool.push(...BASE_ITEM_POOL);
+    }
+    const items = this.rng.shuffle(expandedPool.slice(0, targetCount));
+    for (let i = 0; i < targetCount; i++) {
       const spot = itemSpots[i];
       this.pickups.set(`pickup_item_${i}`, {
         id: `pickup_item_${i}`,
@@ -322,16 +376,16 @@ export class GameEngine implements DoorStateLookup {
   }
 
   private initPlayers(participants: MatchParticipantInit[]): void {
-    const survSpawns = this.rng.shuffle(MAP_DATA.survivorSpawns);
-    const ghostSpawn = this.rng.pick(MAP_DATA.ghostSpawns);
+    const survSpawns = this.rng.shuffle(this.map.survivorSpawns);
+    const ghostSpawn = this.rng.pick(this.map.ghostSpawns);
     let survIdx = 0;
 
     for (const part of participants) {
       const isGhost = part.role === 'ghost';
-      // F-05: Spawn AI ghost in open 2F central hallway so patrol never starts behind a closed door
+      // Spawn AI ghost at open patrol-start spawn index 1
       const sp = isGhost
         ? part.isAi
-          ? MAP_DATA.ghostSpawns[1]
+          ? this.map.ghostSpawns[1] ?? this.map.ghostSpawns[0]
           : ghostSpawn
         : survSpawns[survIdx++ % survSpawns.length];
       this.players.set(part.id, {
@@ -355,7 +409,9 @@ export class GameEngine implements DoorStateLookup {
         hasFuse: false,
         hidingSpotId: null,
         trappedTimer: 0,
+        trappedCellId: null,
         hasBeenTrapped: false,
+        mapBoardTimer: 0,
         ghostType: this.ghostType,
         invisible: false,
         invisibleTimer: 0,
@@ -368,6 +424,7 @@ export class GameEngine implements DoorStateLookup {
         skill1Cd: 5,
         skill2Cd: 5,
         attackCd: 1,
+        spectralWarpCd: 0,
         stunnedTimer: 0,
         slowedTimer: 0,
         speedBoostTimer: 0,
@@ -410,14 +467,15 @@ export class GameEngine implements DoorStateLookup {
     radius: number,
     visibleToGhost: boolean,
   ): void {
+    const scaledRadius = Math.round(radius * this.map.soundRadiusScale);
     this.soundPulses.push({
       id: `sp_${++this.pulseIdCounter}`,
       x,
       y,
       z,
       kind,
-      radius,
-      ttl: kind === 'alarm' || kind === 'fuse' || kind === 'gate' ? 4.0 : 2.2,
+      radius: scaledRadius,
+      ttl: kind === 'alarm' || kind === 'fuse' || kind === 'gate' || kind === 'spectral_warp' ? 4.2 : 2.2,
       visibleToGhost,
     });
     if (visibleToGhost) {
@@ -467,10 +525,10 @@ export class GameEngine implements DoorStateLookup {
     maxDist: number,
     predicate?: (state: DoorState, def: DoorDef) => boolean,
   ): DoorDef | null {
-    const floor: 0 | 1 = y >= FLOOR_HEIGHT * 0.5 ? 1 : 0;
+    const floor = getFloorLevel(y);
     let best: DoorDef | null = null;
     let bestD = maxDist;
-    for (const d of MAP_DATA.doors) {
+    for (const d of this.map.doors) {
       if (d.floor !== floor) continue;
       const st = this.getDoorState(d.id);
       if (predicate && !predicate(st, d)) continue;
@@ -487,9 +545,47 @@ export class GameEngine implements DoorStateLookup {
     const p = this.players.get(playerId);
     if (!p || this.ended) return;
 
-    // Ghosts & Minions can open unlocked non-cell closed doors via interact (P2-02)
+    // Main Ghost: check 6 Spectral Nodes cross-zone warp first on big campus, then open closed door
     if (p.role === 'ghost' || p.status === 'minion') {
-      const door = this.findNearestDoor(p.x, p.y, p.z, INTERACT_RANGE, (st, def) => !def.isCellDoor && st === 'closed');
+      if (p.role === 'ghost' && this.map.spectralNodes.length > 1) {
+        let nearIdx = -1;
+        let bestD = SPECTRAL_NODE_RANGE;
+        for (let i = 0; i < this.map.spectralNodes.length; i++) {
+          const n = this.map.spectralNodes[i];
+          const d = distance3D(p.x, p.y, p.z, n.x, n.y, n.z);
+          if (d <= bestD) {
+            bestD = d;
+            nearIdx = i;
+          }
+        }
+        if (nearIdx >= 0) {
+          if (p.spectralWarpCd > 0) {
+            this.sendToastTo(p.id, `灵异节点穿行冷却中（还剩 ${Math.ceil(p.spectralWarpCd)} 秒）`, 'warn');
+            return;
+          }
+          // Jump to next cross-zone node in the single 6-node cycle (V2-P2-02: traverses all 6 zones including B1!)
+          const destIdx = (nearIdx + 1) % this.map.spectralNodes.length;
+          const origin = this.map.spectralNodes[nearIdx];
+          const dest = this.map.spectralNodes[destIdx];
+          p.x = dest.x;
+          p.y = dest.y;
+          p.z = dest.z;
+          p.spectralWarpCd = SPECTRAL_NODE_COOLDOWN;
+          this.emitSoundPulse(origin.x, origin.y, origin.z, 'spectral_warp', 28, false);
+          this.emitSoundPulse(dest.x, dest.y, dest.z, 'spectral_warp', 34, false);
+          this.sendToastTo(p.id, `灵异穿行抵达【${dest.name}】（18s 冷却）`, 'info');
+          this.broadcastToast('校园深处掠过一阵刺骨阴风，有什么东西瞬移跨区了……', 'warn');
+          return;
+        }
+      }
+
+      const door = this.findNearestDoor(
+        p.x,
+        p.y,
+        p.z,
+        INTERACT_RANGE,
+        (st, def) => !def.isCellDoor && !def.isBlastShutter && st === 'closed',
+      );
       if (door) {
         const ds = this.doors.get(door.id);
         if (ds) {
@@ -502,9 +598,15 @@ export class GameEngine implements DoorStateLookup {
 
     if (p.status !== 'alive') return;
 
+    // 0. If currently viewing a 5s campus map board, pressing E dismisses it immediately
+    if (p.mapBoardTimer > 0) {
+      p.mapBoardTimer = 0;
+      return;
+    }
+
     // 1. If currently hiding, exit hiding spot
     if (p.hidingSpotId) {
-      const spot = MAP_DATA.hidingSpots.find((h) => h.id === p.hidingSpotId);
+      const spot = this.map.hidingSpots.find((h) => h.id === p.hidingSpotId);
       if (spot) {
         p.x = spot.exitX;
         p.y = spot.y;
@@ -514,41 +616,69 @@ export class GameEngine implements DoorStateLookup {
       return;
     }
 
-    // 2. Check trapped teammate rescue near cell door (start channel)
-    const trapped = [...this.players.values()].find((t) => t.status === 'trapped');
-    if (trapped) {
-      const cellDoor = MAP_DATA.doors.find((d) => d.isCellDoor);
-      if (cellDoor && distance3D(p.x, p.y, p.z, cellDoor.x, 0, cellDoor.z) <= INTERACT_RANGE + 0.5) {
+    // 2. Check trapped teammate rescue near ANY detention cell door
+    for (const trapped of this.players.values()) {
+      if (trapped.status !== 'trapped') continue;
+      const cell =
+        this.map.detentionCells.find((c) => c.id === trapped.trappedCellId) ?? this.map.detentionCells[0];
+      const cellDoor = this.map.doors.find((d) => d.id === cell.doorId);
+      if (cellDoor && distance3D(p.x, p.y, p.z, cellDoor.x, cellDoor.floor * FLOOR_HEIGHT, cellDoor.z) <= INTERACT_RANGE + 0.6) {
         p.channelKind = 'rescue';
         p.channelTargetId = trapped.id;
         p.channelProgress = 0;
-        this.emitSoundPulse(cellDoor.x, 0, cellDoor.z, 'rescue', 18, true);
+        this.emitSoundPulse(cellDoor.x, cellDoor.floor * FLOOR_HEIGHT, cellDoor.z, 'rescue', 18, true);
         this.sendToastTo(p.id, `正在撬锁营救【${trapped.nickname}】...保持原地 4 秒`, 'info');
         return;
       }
     }
 
-    // 3. Check final exit gate activation in KEY_HUNT phase
-    if (
-      this.phase === 'KEY_HUNT' &&
-      distance3D(p.x, p.y, p.z, MAP_DATA.exitGateControlPoint.x, 0, MAP_DATA.exitGateControlPoint.z) <= INTERACT_RANGE
-    ) {
-      if (this.hasGateKey && this.hasGatePassword) {
-        this.startFinalEscape();
-      } else {
-        const missing = [
-          !this.hasGateKey ? '宿管大门钥匙' : '',
-          !this.hasGatePassword ? '门禁密码纸条' : '',
-        ].filter(Boolean);
-        this.sendToastTo(p.id, `大铁门未解锁，仍缺少：${missing.join('、')}`, 'warn');
+    // 3. Check final exit gate activation at ANY exit gate control box in KEY_HUNT phase
+    if (this.phase === 'KEY_HUNT') {
+      for (const gate of this.map.exitGates) {
+        if (
+          distance3D(p.x, p.y, p.z, gate.controlPoint.x, gate.controlPoint.y, gate.controlPoint.z) <=
+          INTERACT_RANGE + 0.6
+        ) {
+          if (this.hasGateKey && this.hasGatePassword) {
+            this.startFinalEscape(gate);
+          } else {
+            const missing = [
+              !this.hasGateKey ? '宿管大门钥匙' : '',
+              !this.hasGatePassword ? '门禁密码纸条' : '',
+            ].filter(Boolean);
+            this.sendToastTo(p.id, `${gate.name}未解锁，仍缺少：${missing.join('、')}`, 'warn');
+          }
+          return;
+        }
       }
-      return;
     }
 
-    // 4. Check Warden Terminal clue inspection
+    // 4. Check Fixed 5-Second Campus Map Boards (abandoned_campus) & Warden Terminal clues
+    for (const board of this.map.mapBoards) {
+      if (distance3D(p.x, p.y, p.z, board.x, board.y, board.z) <= INTERACT_RANGE + 0.5) {
+        p.mapBoardTimer = MAP_BOARD_VIEW_DURATION;
+        if (this.phase === 'KEY_HUNT') {
+          this.refreshClueHint();
+          if (this.clueHint) {
+            this.sendToastTo(p.id, `平面图与线索终端：${this.clueHint}`, 'info');
+            return;
+          }
+        }
+        this.sendToastTo(p.id, `低头查看【${board.name}】（5秒自动收起，注意身后动静！）`, 'info');
+        return;
+      }
+    }
+
     if (
       this.phase === 'KEY_HUNT' &&
-      distance3D(p.x, p.y, p.z, MAP_DATA.wardenTerminalPoint.x, 0, MAP_DATA.wardenTerminalPoint.z) <= INTERACT_RANGE
+      distance3D(
+        p.x,
+        p.y,
+        p.z,
+        this.map.wardenTerminalPoint.x,
+        this.map.wardenTerminalPoint.y,
+        this.map.wardenTerminalPoint.z,
+      ) <= INTERACT_RANGE
     ) {
       this.refreshClueHint();
       if (this.clueHint) {
@@ -563,7 +693,7 @@ export class GameEngine implements DoorStateLookup {
         if (!panel.active || panel.repaired) continue;
         if (distance3D(p.x, p.y, p.z, panel.x, panel.y, panel.z) <= INTERACT_RANGE) {
           if (!p.hasFuse) {
-            this.sendToastTo(p.id, '配电闸缺少保险丝，请先在寝室搜寻保险丝！', 'warn');
+            this.sendToastTo(p.id, '配电闸缺少保险丝，请先搜寻备用保险丝！', 'warn');
             return;
           }
           p.channelKind = 'fuse';
@@ -624,8 +754,8 @@ export class GameEngine implements DoorStateLookup {
       }
     }
 
-    // 7. Check hiding spot entry (wardrobe / under_bed)
-    for (const spot of MAP_DATA.hidingSpots) {
+    // 7. Check hiding spot entry (wardrobe / under_bed / locker / shower_stall)
+    for (const spot of this.map.hidingSpots) {
       if (distance3D(p.x, p.y, p.z, spot.x, spot.y, spot.z) <= INTERACT_RANGE) {
         const occupied = [...this.players.values()].some((other) => other.hidingSpotId === spot.id);
         if (occupied) {
@@ -639,15 +769,30 @@ export class GameEngine implements DoorStateLookup {
         p.yaw = spot.facingYaw;
         p.flashlightOn = false;
         p.channelKind = null;
+        p.mapBoardTimer = 0;
         return;
       }
     }
 
-    // 8. Toggle nearby door (open / close; bolted doors can be unbolted by survivors from inside/nearby)
-    const door = this.findNearestDoor(p.x, p.y, p.z, INTERACT_RANGE, (st, def) => !def.isCellDoor && st !== 'broken');
+    // 8. Toggle nearby door or B1 Blast Shutter
+    const door = this.findNearestDoor(p.x, p.y, p.z, INTERACT_RANGE + 0.3, (st, def) => !def.isCellDoor && st !== 'broken');
     if (door) {
       const ds = this.doors.get(door.id);
       if (ds) {
+        if (door.isBlastShutter) {
+          if (ds.state === 'open') {
+            ds.state = 'bolted';
+            ds.boltHp = DOOR_BOLT_HP;
+            this.emitSoundPulse(door.x, door.floor * FLOOR_HEIGHT, door.z, 'blast_shutter', 26, true);
+            this.broadcastToast('轰隆！B1 地下管廊一道防爆卷帘铁闸已紧急落下阻断通道！', 'warn');
+          } else {
+            ds.state = 'open';
+            ds.boltHp = 0;
+            this.emitSoundPulse(door.x, door.floor * FLOOR_HEIGHT, door.z, 'blast_shutter', 20, true);
+            this.sendToastTo(p.id, '已重新拉起 B1 防爆铁闸', 'info');
+          }
+          return;
+        }
         if (ds.state === 'open') {
           ds.state = 'closed';
         } else {
@@ -685,7 +830,22 @@ export class GameEngine implements DoorStateLookup {
           const norm = Math.hypot(toX, toZ) || 1;
           const dot = (toX / norm) * dirX + (toZ / norm) * dirZ;
           if (dot < 0.35 && d > 2.2) continue;
-          if (!hasLineOfSight(p.x, p.y, p.z, target.x, target.y, target.z, this)) continue;
+          if (
+            !hasLineOfSight(
+              p.x,
+              p.y,
+              p.z,
+              target.x,
+              target.y,
+              target.z,
+              this,
+              this.map,
+              p.crouching ? CROUCH_EYE_HEIGHT : PLAYER_EYE_HEIGHT,
+              PLAYER_EYE_HEIGHT,
+            )
+          ) {
+            continue;
+          }
 
           hitAny = true;
           if (target.role === 'ghost') {
@@ -693,7 +853,6 @@ export class GameEngine implements DoorStateLookup {
             this.sendToastTo(target.id, '被强光手电脉冲致盲 3 秒！', 'danger');
           } else {
             target.stunnedTimer = Math.max(target.stunnedTimer, FLASH_STUN_MINION_DURATION);
-            // Push minion back 3m away from survivor
             const pushed = moveWithCollision(
               target.x,
               target.y,
@@ -702,6 +861,8 @@ export class GameEngine implements DoorStateLookup {
               (toZ / norm) * 3.0,
               this,
               this.finalGateOpen,
+              undefined,
+              this.map,
             );
             target.x = pushed.x;
             target.y = pushed.y;
@@ -726,6 +887,7 @@ export class GameEngine implements DoorStateLookup {
           this,
           this.finalGateOpen,
           0.25,
+          this.map,
         );
         this.thrownAlarms.push({
           x: landing.x,
@@ -749,7 +911,13 @@ export class GameEngine implements DoorStateLookup {
       }
 
       case 'door_bolt': {
-        const door = this.findNearestDoor(p.x, p.y, p.z, INTERACT_RANGE, (st, def) => st === 'closed' && !def.isCellDoor);
+        const door = this.findNearestDoor(
+          p.x,
+          p.y,
+          p.z,
+          INTERACT_RANGE,
+          (st, def) => st === 'closed' && !def.isCellDoor && !def.isBlastShutter,
+        );
         if (!door) {
           this.sendToastTo(p.id, '请靠近一扇已关闭的普通房门再使用门栓加固', 'warn');
           return false;
@@ -818,12 +986,12 @@ export class GameEngine implements DoorStateLookup {
       }
     }
 
-    // 1. Check nearby closed/bolted non-cell door to open or bash (P2-02)
+    // 1. Check nearby closed/bolted non-cell door (including B1 blast shutters!) to open or bash
     const door = this.findNearestDoor(
       attacker.x,
       attacker.y,
       attacker.z,
-      2.0,
+      2.2,
       (st, def) => !def.isCellDoor && (st === 'closed' || st === 'bolted'),
     );
     if (door) {
@@ -835,10 +1003,13 @@ export class GameEngine implements DoorStateLookup {
           this.emitSoundPulse(door.x, door.floor * FLOOR_HEIGHT, door.z, 'door', 16, false);
         } else if (ds.state === 'bolted') {
           ds.boltHp = Math.max(0, ds.boltHp - 1);
-          this.emitSoundPulse(door.x, door.floor * FLOOR_HEIGHT, door.z, 'break_door', 22, false);
+          this.emitSoundPulse(door.x, door.floor * FLOOR_HEIGHT, door.z, 'break_door', 24, false);
           if (ds.boltHp <= 0) {
             ds.state = 'broken';
-            this.broadcastToast('一扇加固的寝室门被厉鬼砸碎了！', 'warn');
+            this.broadcastToast(
+              door.isBlastShutter ? 'B1 防爆卷帘铁闸被厉鬼暴力撕碎了！' : '一扇加固房门被厉鬼砸碎了！',
+              'warn',
+            );
           }
         }
         return true;
@@ -847,7 +1018,7 @@ export class GameEngine implements DoorStateLookup {
 
     // 2. Check hiding spot search (main ghost can yank hiding survivors out)
     if (isMainGhost) {
-      for (const spot of MAP_DATA.hidingSpots) {
+      for (const spot of this.map.hidingSpots) {
         if (distance3D(attacker.x, attacker.y, attacker.z, spot.x, spot.y, spot.z) <= 2.1) {
           const hider = [...this.players.values()].find((p) => p.hidingSpotId === spot.id && p.status === 'alive');
           if (hider) {
@@ -885,7 +1056,6 @@ export class GameEngine implements DoorStateLookup {
       this.catchSurvivor(attacker, target);
       return true;
     } else {
-      // Minion hit: NEVER kills, applies slow + terror + marks survivor for Main Ghost
       attacker.attackCd = MINION_ATTACK_COOLDOWN;
       target.slowedTimer = Math.max(target.slowedTimer, MINION_SLOW_DURATION);
       target.markedForGhostTimer = Math.max(target.markedForGhostTimer, MINION_MARK_DURATION);
@@ -901,7 +1071,6 @@ export class GameEngine implements DoorStateLookup {
   }
 
   private catchSurvivor(ghost: InternalPlayer, victim: InternalPlayer): void {
-    // Check passive Talisman protection
     const talismanIdx = victim.inventory.indexOf('talisman');
     if (talismanIdx !== -1) {
       victim.inventory.splice(talismanIdx, 1);
@@ -923,20 +1092,36 @@ export class GameEngine implements DoorStateLookup {
     victim.channelKind = null;
     victim.channelTargetId = null;
     victim.channelProgress = 0;
+    victim.mapBoardTimer = 0;
 
     if (!victim.hasBeenTrapped) {
+      // Pick the NEAREST detention cell to the victim (1 cell on classic, 3 distributed cells on campus!)
+      let chosenCell = this.map.detentionCells[0];
+      let bestDist = Infinity;
+      for (const cell of this.map.detentionCells) {
+        const d = distance3D(victim.x, victim.y, victim.z, cell.trapPoint.x, cell.trapPoint.y, cell.trapPoint.z);
+        if (d < bestDist) {
+          bestDist = d;
+          chosenCell = cell;
+        }
+      }
+
       victim.status = 'trapped';
-      victim.trappedTimer = TRAPPED_BLEED_DURATION;
-      victim.x = MAP_DATA.cellTrapPoint.x;
-      victim.y = MAP_DATA.cellTrapPoint.y;
-      victim.z = MAP_DATA.cellTrapPoint.z;
+      victim.trappedCellId = chosenCell.id;
+      victim.trappedTimer = this.map.trappedBleedSec;
+      victim.x = chosenCell.trapPoint.x;
+      victim.y = chosenCell.trapPoint.y;
+      victim.z = chosenCell.trapPoint.z;
       victim.flashlightOn = false;
-      const cellDoor = this.doors.get('door_cell');
+      const cellDoor = this.doors.get(chosenCell.doorId);
       if (cellDoor) {
         cellDoor.state = 'closed';
         cellDoor.boltHp = 0;
       }
-      this.broadcastToast(`【${victim.nickname}】被厉鬼拖入 1F 禁闭小黑屋！快去营救（60秒）！`, 'danger');
+      this.broadcastToast(
+        `【${victim.nickname}】被厉鬼拖入【${chosenCell.name}】！快去营救（${this.map.trappedBleedSec}秒）！`,
+        'danger',
+      );
     } else {
       this.convertToMinion(victim);
     }
@@ -947,17 +1132,18 @@ export class GameEngine implements DoorStateLookup {
   private convertToMinion(player: InternalPlayer): void {
     player.status = 'minion';
     player.trappedTimer = 0;
+    player.trappedCellId = null;
     player.hasFuse = false;
     player.inventory = [];
     player.flashlightOn = false;
     player.hidingSpotId = null;
+    player.mapBoardTimer = 0;
     player.attackCd = 2.0;
 
-    // Pick minion spawn farthest from alive survivors
-    let bestSpawn = MAP_DATA.minionSpawns[0];
+    let bestSpawn = this.map.minionSpawns[0];
     let bestMinDist = -1;
     const aliveSurvivors = [...this.players.values()].filter((p) => p.role === 'survivor' && p.status === 'alive');
-    for (const sp of MAP_DATA.minionSpawns) {
+    for (const sp of this.map.minionSpawns) {
       let minD = 999;
       for (const s of aliveSurvivors) {
         minD = Math.min(minD, distance3D(sp.x, sp.y, sp.z, s.x, s.y, s.z));
@@ -975,30 +1161,49 @@ export class GameEngine implements DoorStateLookup {
     this.sendToastTo(player.id, '你已化作伥鬼！快去纠缠减速幸存舍友并为主鬼报点（注意躲避强光手电）！', 'danger');
   }
 
+  private describeLocation(pk: WorldPickupSnapshot): string {
+    const room = getRoomAt(pk.x, pk.y, pk.z, this.map);
+    const floorText = getFloorLabel(pk.y);
+    if (this.map.isOutdoorCampus && room) {
+      const zoneLabel = ZONE_GROUP_LABELS[room.zoneGroup] ?? room.name;
+      return `${floorText}·${zoneLabel}`;
+    }
+    const sideText = pk.x >= 0 ? '东侧' : '西侧';
+    return `${floorText}${sideText}`;
+  }
+
   private refreshClueHint(): void {
     const hints: string[] = [];
     const keyPk = this.pickups.get('pickup_key');
     const passPk = this.pickups.get('pickup_password');
     if (keyPk && !keyPk.taken) {
-      const floorText = keyPk.y >= FLOOR_HEIGHT * 0.5 ? '二楼' : '一楼';
-      const sideText = keyPk.x >= 0 ? '东侧' : '西侧';
-      hints.push(`大门钥匙位于${floorText}${sideText}`);
+      hints.push(`大门钥匙位于 ${this.describeLocation(keyPk)}`);
     }
     if (passPk && !passPk.taken) {
-      const floorText = passPk.y >= FLOOR_HEIGHT * 0.5 ? '二楼' : '一楼';
-      const sideText = passPk.x >= 0 ? '东侧' : '西侧';
-      hints.push(`门禁密码位于${floorText}${sideText}`);
+      hints.push(`门禁密码位于 ${this.describeLocation(passPk)}`);
     }
-    this.clueHint = hints.length > 0 ? hints.join('；') : '钥匙与密码已集齐，快前往 1F 大铁门开启撤离！';
+    const exitHint =
+      this.map.exitGates.length > 1
+        ? '钥匙与密码已集齐，快前往【正南主校门】或【东北后山铁栅门】开启双门撤离！'
+        : '钥匙与密码已集齐，快前往 1F 大铁门开启撤离！';
+    this.clueHint = hints.length > 0 ? hints.join('；') : exitHint;
   }
 
-  private startFinalEscape(): void {
+  private startFinalEscape(triggerGate?: ExitGateDef): void {
     if (this.phase === 'FINAL_ESCAPE') return;
     this.phase = 'FINAL_ESCAPE';
     this.finalGateTimer = FINAL_GATE_DURATION;
     this.finalGateOpen = false;
-    this.emitSoundPulse(MAP_DATA.exitGateControlPoint.x, 0, MAP_DATA.exitGateControlPoint.z, 'gate', 48, true);
-    this.broadcastToast('终局警报拉响！1F 卷帘铁门 30 秒后升起，厉鬼进入狂暴状态！', 'danger');
+    const cp = triggerGate?.controlPoint ?? this.map.exitGates[0].controlPoint;
+    this.emitSoundPulse(cp.x, cp.y, cp.z, 'gate', 48, true);
+    if (this.map.exitGates.length > 1) {
+      this.broadcastToast(
+        '终局警报拉响！正南主校门与东北后山铁栅门 30 秒后同步开启，厉鬼进入狂暴状态！',
+        'danger',
+      );
+    } else {
+      this.broadcastToast('终局警报拉响！1F 卷帘铁门 30 秒后升起，厉鬼进入狂暴状态！', 'danger');
+    }
   }
 
   step(dt: number): void {
@@ -1007,14 +1212,12 @@ export class GameEngine implements DoorStateLookup {
     this.elapsedSec += dt;
     this.remainingSec = Math.max(0, this.remainingSec - dt);
 
-    // 1. Update global timers
     if (this.wardenBlackoutSec > 0) {
       this.wardenBlackoutSec = Math.max(0, this.wardenBlackoutSec - dt);
     }
     this.updateHorrorEvents(dt);
     this.updateDecoysAndAlarms(dt);
 
-    // 2. Decay sound pulses
     for (let i = this.soundPulses.length - 1; i >= 0; i--) {
       this.soundPulses[i].ttl -= dt;
       if (this.soundPulses[i].ttl <= 0) {
@@ -1022,21 +1225,23 @@ export class GameEngine implements DoorStateLookup {
       }
     }
 
-    // 3. Final gate countdown
     if (this.phase === 'FINAL_ESCAPE' && !this.finalGateOpen) {
       this.finalGateTimer = Math.max(0, this.finalGateTimer - dt);
       if (this.finalGateTimer <= 0) {
         this.finalGateOpen = true;
-        this.broadcastToast('1F 大铁门已完全升起！立刻冲出宿舍楼撤离！', 'info');
+        this.broadcastToast(
+          this.map.exitGates.length > 1
+            ? '正南主校门与东北后山铁栅门已双双开启！立刻冲出任意大门撤离！'
+            : '1F 大铁门已完全升起！立刻冲出宿舍楼撤离！',
+          'info',
+        );
       }
     }
 
-    // 4. Update all players
     for (const p of this.players.values()) {
       this.updatePlayer(p, dt);
     }
 
-    // 5. Check match end conditions
     this.checkMatchEnd();
   }
 
@@ -1056,7 +1261,7 @@ export class GameEngine implements DoorStateLookup {
       const eventTypes: HorrorEventType[] = ['BLACKOUT', 'BROADCAST', 'FLICKER'];
       const chosen = this.rng.pick(eventTypes);
       if (chosen === 'BLACKOUT') {
-        this.activeHorrorEvent = { type: 'BLACKOUT', remainingSec: 15, message: '突发灵异：午夜全楼跳闸熄灯（15秒）！' };
+        this.activeHorrorEvent = { type: 'BLACKOUT', remainingSec: 15, message: '突发灵异：午夜全校跳闸熄灯（15秒）！' };
       } else if (chosen === 'BROADCAST') {
         this.activeHorrorEvent = {
           type: 'BROADCAST',
@@ -1064,7 +1269,7 @@ export class GameEngine implements DoorStateLookup {
           message: '深夜校园广播：“所有未归寝同学……请立刻回到 404……”',
         };
       } else {
-        this.activeHorrorEvent = { type: 'FLICKER', remainingSec: 10, message: '突发灵异：走廊旧荧光灯剧烈闪烁！' };
+        this.activeHorrorEvent = { type: 'FLICKER', remainingSec: 10, message: '突发灵异：旧路灯与走廊荧光灯剧烈闪烁！' };
       }
       this.broadcastToast(this.activeHorrorEvent.message, 'warn');
     }
@@ -1099,10 +1304,11 @@ export class GameEngine implements DoorStateLookup {
   }
 
   private updatePlayer(p: InternalPlayer, dt: number): void {
-    // Decrement cooldowns & status timers
     p.skill1Cd = Math.max(0, p.skill1Cd - dt);
     p.skill2Cd = Math.max(0, p.skill2Cd - dt);
     p.attackCd = Math.max(0, p.attackCd - dt);
+    p.spectralWarpCd = Math.max(0, p.spectralWarpCd - dt);
+    p.mapBoardTimer = Math.max(0, p.mapBoardTimer - dt);
     p.stunnedTimer = Math.max(0, p.stunnedTimer - dt);
     p.slowedTimer = Math.max(0, p.slowedTimer - dt);
     p.markedForGhostTimer = Math.max(0, p.markedForGhostTimer - dt);
@@ -1128,13 +1334,11 @@ export class GameEngine implements DoorStateLookup {
       }
     }
 
-    // Handle AI ghost
     if (p.isAi && p.role === 'ghost') {
       this.aiController.update(this, p, dt);
       return;
     }
 
-    // Handle trapped countdown
     if (p.status === 'trapped') {
       p.trappedTimer = Math.max(0, p.trappedTimer - dt);
       if (p.trappedTimer <= 0) {
@@ -1149,7 +1353,6 @@ export class GameEngine implements DoorStateLookup {
       return;
     }
 
-    // Flashlight battery drain for alive survivors
     if (p.role === 'survivor' && p.status === 'alive' && p.flashlightOn) {
       p.battery = Math.max(0, p.battery - BATTERY_DRAIN_PER_SEC * dt);
       if (p.battery <= 0) {
@@ -1158,27 +1361,28 @@ export class GameEngine implements DoorStateLookup {
       }
     }
 
-    // Stunned players cannot move
     if (p.stunnedTimer > 0) {
       p.sprinting = false;
       return;
     }
 
-    // Movement vector from yaw + input
     const forward = p.input.moveForward;
     const right = p.input.moveRight;
     const mag = Math.hypot(forward, right);
     const moving = mag > 0.05;
 
+    // Slight traversal pace boost on 6.8x outdoor campus so running between buildings feels crisp
+    const campusPaceMult = this.map.isOutdoorCampus ? 1.12 : 1.0;
+
     let baseSpeed: number;
     if (p.role === 'ghost') {
       const def = GHOST_DEFS[p.ghostType];
-      baseSpeed = GHOST_BASE_SPEED * def.baseSpeedMult;
+      baseSpeed = GHOST_BASE_SPEED * def.baseSpeedMult * campusPaceMult;
       if (this.phase === 'FINAL_ESCAPE') baseSpeed *= GHOST_FINAL_RAGE_MULT;
       p.crouching = false;
       p.sprinting = false;
     } else if (p.status === 'minion') {
-      baseSpeed = MINION_BASE_SPEED;
+      baseSpeed = MINION_BASE_SPEED * campusPaceMult;
       p.crouching = false;
       p.sprinting = false;
     } else {
@@ -1186,11 +1390,11 @@ export class GameEngine implements DoorStateLookup {
       const wantsSprint = p.input.sprint && moving && !p.crouching && p.stamina > 2;
       p.sprinting = wantsSprint;
       if (wantsSprint) {
-        baseSpeed = SURVIVOR_SPRINT_SPEED;
-        p.stamina = Math.max(0, p.stamina - STAMINA_DRAIN_PER_SEC * dt);
+        baseSpeed = SURVIVOR_SPRINT_SPEED * campusPaceMult;
+        p.stamina = Math.max(0, p.stamina - STAMINA_DRAIN_PER_SEC * (this.map.isOutdoorCampus ? 0.85 : 1) * dt);
       } else {
-        baseSpeed = p.crouching ? SURVIVOR_CROUCH_SPEED : SURVIVOR_WALK_SPEED;
-        p.stamina = Math.min(STAMINA_MAX, p.stamina + STAMINA_REGEN_PER_SEC * dt);
+        baseSpeed = (p.crouching ? SURVIVOR_CROUCH_SPEED : SURVIVOR_WALK_SPEED) * campusPaceMult;
+        p.stamina = Math.min(STAMINA_MAX, p.stamina + STAMINA_REGEN_PER_SEC * (this.map.isOutdoorCampus ? 1.2 : 1) * dt);
       }
     }
 
@@ -1198,9 +1402,12 @@ export class GameEngine implements DoorStateLookup {
     if (p.slowedTimer > 0) baseSpeed *= MINION_SLOW_MULT;
 
     if (moving) {
+      // Walking away from a map board dismisses the 5s blueprint overlay naturally
+      if (p.mapBoardTimer > 0) {
+        p.mapBoardTimer = 0;
+      }
       const nf = forward / mag;
       const nr = right / mag;
-      // Forward = (-sin(yaw), -cos(yaw)), Right = (cos(yaw), -sin(yaw))
       const worldX = -Math.sin(p.yaw) * nf + Math.cos(p.yaw) * nr;
       const worldZ = -Math.cos(p.yaw) * nf - Math.sin(p.yaw) * nr;
       const moved = moveWithCollision(
@@ -1211,13 +1418,14 @@ export class GameEngine implements DoorStateLookup {
         worldZ * baseSpeed * dt,
         this,
         this.finalGateOpen,
+        undefined,
+        this.map,
       );
       const stepDist = Math.hypot(moved.x - p.x, moved.z - p.z);
       p.x = moved.x;
       p.y = moved.y;
       p.z = moved.z;
 
-      // Generate footstep sound pulses (crouching survivors are silent)
       if (!p.crouching) {
         p.footstepAccum += stepDist;
         const stepThreshold = p.sprinting ? 1.7 : 2.5;
@@ -1236,22 +1444,25 @@ export class GameEngine implements DoorStateLookup {
       }
     }
 
-    // Update channeling (fuse repair or cell rescue)
     this.updateChanneling(p, dt);
 
-    // Check survivor escape zone
-    if (
-      p.role === 'survivor' &&
-      p.status === 'alive' &&
-      this.finalGateOpen &&
-      p.y < 1.0 &&
-      p.x >= MAP_DATA.escapeZone.minX &&
-      p.x <= MAP_DATA.escapeZone.maxX &&
-      p.z >= MAP_DATA.escapeZone.minZ &&
-      p.z <= MAP_DATA.escapeZone.maxZ
-    ) {
-      p.status = 'escaped';
-      this.broadcastToast(`【${p.nickname}】成功冲出宿舍楼大铁门，安全逃生！`, 'info');
+    // Check ALL escape zones (1 gate on classic, 2 linked gates on abandoned_campus!)
+    if (p.role === 'survivor' && p.status === 'alive' && this.finalGateOpen) {
+      for (const gate of this.map.exitGates) {
+        const ez = gate.escapeZone;
+        if (
+          p.y >= ez.yMin &&
+          p.y <= ez.yMax &&
+          p.x >= ez.minX &&
+          p.x <= ez.maxX &&
+          p.z >= ez.minZ &&
+          p.z <= ez.maxZ
+        ) {
+          p.status = 'escaped';
+          this.broadcastToast(`【${p.nickname}】成功冲出【${gate.name}】，安全逃生！`, 'info');
+          break;
+        }
+      }
     }
   }
 
@@ -1283,7 +1494,7 @@ export class GameEngine implements DoorStateLookup {
         p.channelProgress = 0;
         this.powerPanelsRepaired++;
         this.emitSoundPulse(panel.x, panel.y, panel.z, 'fuse', 32, true);
-        const roomName = getRoomAt(panel.x, panel.y, panel.z)?.name ?? '走廊';
+        const roomName = getRoomAt(panel.x, panel.y, panel.z, this.map)?.name ?? '走廊';
         this.broadcastToast(
           `配电闸修复成功（${this.powerPanelsRepaired}/${this.powerPanelsRequired}）— ${roomName}`,
           'info',
@@ -1292,17 +1503,24 @@ export class GameEngine implements DoorStateLookup {
           this.phase = 'KEY_HUNT';
           this.lightsOn = true;
           this.refreshClueHint();
-          this.broadcastToast('全楼恢复微弱应急供电！宿管室终端已激活，快搜寻大门钥匙与门禁密码！', 'info');
+          this.broadcastToast(
+            this.map.isOutdoorCampus
+              ? '全校恢复微弱应急供电！中庭公告栏与宿管室终端已更新线索，快搜寻大门钥匙与门禁密码！'
+              : '全楼恢复微弱应急供电！宿管室终端已激活，快搜寻大门钥匙与门禁密码！',
+            'info',
+          );
         }
       }
     } else if (p.channelKind === 'rescue') {
       const trapped = this.players.get(p.channelTargetId);
-      const cellDoor = MAP_DATA.doors.find((d) => d.isCellDoor);
+      const cell =
+        this.map.detentionCells.find((c) => c.id === trapped?.trappedCellId) ?? this.map.detentionCells[0];
+      const cellDoor = this.map.doors.find((d) => d.id === cell.doorId);
       if (
         !trapped ||
         trapped.status !== 'trapped' ||
         !cellDoor ||
-        distance3D(p.x, p.y, p.z, cellDoor.x, 0, cellDoor.z) > INTERACT_RANGE + 0.7
+        distance3D(p.x, p.y, p.z, cellDoor.x, cellDoor.floor * FLOOR_HEIGHT, cellDoor.z) > INTERACT_RANGE + 0.8
       ) {
         p.channelKind = null;
         p.channelTargetId = null;
@@ -1314,9 +1532,10 @@ export class GameEngine implements DoorStateLookup {
         trapped.status = 'alive';
         trapped.hasBeenTrapped = true;
         trapped.trappedTimer = 0;
-        trapped.x = cellDoor.x;
-        trapped.y = 0;
-        trapped.z = cellDoor.z - 1.2;
+        trapped.trappedCellId = null;
+        trapped.x = cell.rescueExit.x;
+        trapped.y = cell.rescueExit.y;
+        trapped.z = cell.rescueExit.z;
         trapped.speedBoostTimer = 3.0;
         trapped.speedBoostMult = 1.25;
         const ds = this.doors.get(cellDoor.id);
@@ -1324,7 +1543,7 @@ export class GameEngine implements DoorStateLookup {
         p.channelKind = null;
         p.channelTargetId = null;
         p.channelProgress = 0;
-        this.emitSoundPulse(cellDoor.x, 0, cellDoor.z, 'rescue', 24, true);
+        this.emitSoundPulse(cellDoor.x, cellDoor.floor * FLOOR_HEIGHT, cellDoor.z, 'rescue', 24, true);
         this.broadcastToast(`【${p.nickname}】成功救出【${trapped.nickname}】！（注意：再次被抓将直接化作伥鬼）`, 'info');
       }
     }
@@ -1345,7 +1564,7 @@ export class GameEngine implements DoorStateLookup {
         reason = `${escapedCount}/${survivors.length} 名舍友冲出大铁门成功逃生！`;
       } else {
         winner = 'ghost';
-        reason = '所有舍友均已阵亡并化作伥鬼，整栋宿舍楼归于死寂……';
+        reason = '所有舍友均已阵亡并化作伥鬼，校园归于死寂……';
       }
     } else if (this.remainingSec <= 0) {
       if (escapedCount > 0) {
@@ -1353,7 +1572,7 @@ export class GameEngine implements DoorStateLookup {
         reason = `黎明已至，${escapedCount}/${survivors.length} 名舍友成功逃出封锁！`;
       } else {
         winner = 'ghost';
-        reason = '对局超时，无人生还逃离宿舍楼！';
+        reason = '对局超时，无人生还逃离封锁！';
       }
     }
 
@@ -1393,15 +1612,15 @@ export class GameEngine implements DoorStateLookup {
         const d = distance3D(receiver.x, receiver.y, receiver.z, mainGhost.x, mainGhost.y, mainGhost.z);
         const disguised = Boolean(mainGhost.disguiseAsPlayerId);
         if (!disguised) {
-          myHeartbeatIntensity = Math.max(0, Math.min(1, 1 - d / 16));
-          if (mainGhost.ghostType === 'wraith' && d < 13) {
-            myVhsInterference = Math.max(0, Math.min(1, (1 - d / 13) * 1.15));
-          } else if (d < 10) {
-            myVhsInterference = Math.max(0, Math.min(0.65, (1 - d / 10) * 0.65));
+          const hbRange = this.map.isOutdoorCampus ? 20 : 16;
+          myHeartbeatIntensity = Math.max(0, Math.min(1, 1 - d / hbRange));
+          if (mainGhost.ghostType === 'wraith' && d < 14) {
+            myVhsInterference = Math.max(0, Math.min(1, (1 - d / 14) * 1.15));
+          } else if (d < 11) {
+            myVhsInterference = Math.max(0, Math.min(0.65, (1 - d / 11) * 0.65));
           }
         }
       }
-      // Show trapped teammates as green rescue beacons
       for (const p of this.players.values()) {
         if (p.status === 'trapped') {
           myRadarMarks.push({ id: p.id, x: p.x, y: p.y, z: p.z, kind: 'trapped' });
@@ -1411,7 +1630,7 @@ export class GameEngine implements DoorStateLookup {
         myVhsInterference = Math.max(myVhsInterference, 0.72);
       }
     } else if (receiver && (receiver.role === 'ghost' || receiver.status === 'minion')) {
-      // Marked survivors (from Minion hits) + Blind echo scan
+      const echoRange = this.map.isOutdoorCampus ? 26 : 18;
       for (const p of this.players.values()) {
         if (p.role === 'survivor' && p.status === 'alive') {
           if (p.markedForGhostTimer > 0) {
@@ -1422,7 +1641,7 @@ export class GameEngine implements DoorStateLookup {
             receiver.echoScanTimer > 0 &&
             !p.crouching &&
             !p.hidingSpotId &&
-            distance3D(receiver.x, receiver.y, receiver.z, p.x, p.y, p.z) <= 18
+            distance3D(receiver.x, receiver.y, receiver.z, p.x, p.y, p.z) <= echoRange
           ) {
             myRadarMarks.push({ id: `echo_${p.id}`, x: p.x, y: p.y, z: p.z, kind: 'sound' });
           }
@@ -1432,7 +1651,7 @@ export class GameEngine implements DoorStateLookup {
         if (!sp.visibleToGhost) continue;
         if (receiver.role === 'ghost' && receiver.ghostType === 'blind') {
           myRadarMarks.push({ id: sp.id, x: sp.x, y: sp.y, z: sp.z, kind: 'sound' });
-        } else if (sp.kind !== 'footstep') {
+        } else if (sp.kind !== 'footstep' || this.map.isOutdoorCampus) {
           myRadarMarks.push({ id: sp.id, x: sp.x, y: sp.y, z: sp.z, kind: 'sound' });
         }
       }
@@ -1475,11 +1694,13 @@ export class GameEngine implements DoorStateLookup {
         snap.interactLabel =
           p.channelKind === 'fuse' ? '正在拉闸通电...' : p.channelKind === 'rescue' ? '正在撬锁救人...' : undefined;
         snap.attackCd = Number(p.attackCd.toFixed(2));
+        snap.mapBoardTimer = Number(p.mapBoardTimer.toFixed(2));
         // STRICT AC-08 / WL-03: ghostType is ONLY sent to the ghost player themselves!
         if (p.role === 'ghost') {
           snap.ghostType = p.ghostType;
           snap.skill1Cd = Number(p.skill1Cd.toFixed(2));
           snap.skill2Cd = Number(p.skill2Cd.toFixed(2));
+          snap.spectralWarpCd = Number(p.spectralWarpCd.toFixed(2));
           snap.wraithAnchorIndex = p.wraithAnchorIndex;
         }
       }
@@ -1488,6 +1709,7 @@ export class GameEngine implements DoorStateLookup {
 
     return {
       tick: this.tickCount,
+      mapId: this.mapId,
       phase: this.phase,
       elapsedSec: Number(this.elapsedSec.toFixed(1)),
       remainingSec: Number(this.remainingSec.toFixed(1)),

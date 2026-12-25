@@ -1,4 +1,4 @@
-import type { DurationPreset, GhostType, ItemType } from './constants.js';
+import type { DurationPreset, GhostType, ItemType, MapId } from './constants.js';
 
 export type PlayerRole = 'survivor' | 'ghost';
 export type PlayerStatus = 'alive' | 'trapped' | 'minion' | 'escaped';
@@ -18,6 +18,7 @@ export interface RoomSettings {
   durationPreset: DurationPreset;
   ghostPlayerId: string | null; // null = random
   useAiGhost: boolean;
+  mapId: MapId;
 }
 
 export interface RoomLobbySnapshot {
@@ -70,7 +71,9 @@ export interface PublicPlayerSnapshot {
   skill1Cd?: number;
   skill2Cd?: number;
   attackCd?: number;
+  spectralWarpCd?: number;
   wraithAnchorIndex?: number;
+  mapBoardTimer?: number;
 }
 
 export interface DoorSnapshot {
@@ -105,7 +108,7 @@ export interface SoundPulseSnapshot {
   x: number;
   y: number;
   z: number;
-  kind: 'footstep' | 'door' | 'fuse' | 'alarm' | 'decoy' | 'shriek' | 'rescue' | 'gate' | 'break_door';
+  kind: 'footstep' | 'door' | 'fuse' | 'alarm' | 'decoy' | 'shriek' | 'rescue' | 'gate' | 'break_door' | 'spectral_warp' | 'blast_shutter';
   radius: number;
   ttl: number;
   visibleToGhost: boolean;
@@ -119,6 +122,7 @@ export interface ActiveHorrorEvent {
 
 export interface GameStateSnapshot {
   tick: number;
+  mapId: MapId;
   phase: MatchPhase;
   elapsedSec: number;
   remainingSec: number;
@@ -194,7 +198,7 @@ export type C2SMessage =
 
 export type S2CMessage =
   | { type: 'LOBBY_STATE'; lobby: RoomLobbySnapshot }
-  | { type: 'GAME_START'; seed: number; mapVersion: string; myPlayerId: string; hostId: string }
+  | { type: 'GAME_START'; seed: number; mapId: MapId; mapVersion: string; myPlayerId: string; hostId: string }
   | { type: 'GAME_STATE'; state: GameStateSnapshot }
   | { type: 'JUMPSCARE'; payload: JumpscarePayload }
   | { type: 'TOAST'; message: string; level: 'info' | 'warn' | 'danger' }

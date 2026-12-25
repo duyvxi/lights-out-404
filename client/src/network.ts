@@ -10,6 +10,11 @@ export interface SavedSession {
   savedAt: number;
 }
 
+function isExplicitWsMode(): boolean {
+  const params = new URLSearchParams(window.location.search);
+  return params.get('mode') === 'ws';
+}
+
 function shouldStartInP2PMode(): boolean {
   const params = new URLSearchParams(window.location.search);
   if (params.get('mode') === 'p2p') return true;
@@ -76,8 +81,13 @@ export class GameNetworkClient {
     };
 
     ws.onclose = () => {
-      // Static-host fallback: if WS never opened on a non-local static host, switch seamlessly to P2P mode
-      if (!this.wsEverOpened && !this.manualClose && !['localhost', '127.0.0.1'].includes(window.location.hostname)) {
+      // Static-host fallback: if WS never opened on a non-local static host (and ?mode=ws wasn't explicitly forced), switch seamlessly to P2P mode
+      if (
+        !this.wsEverOpened &&
+        !this.manualClose &&
+        !isExplicitWsMode() &&
+        !['localhost', '127.0.0.1'].includes(window.location.hostname)
+      ) {
         this.usingP2P = true;
         this.ws = null;
         this.connect();
@@ -88,7 +98,7 @@ export class GameNetworkClient {
         return;
       }
 
-      this.onStatusCb(false);
+      this.onStatusCb(false, '服务器连接已断开，正在尝试重连...');
       // F-02: Refresh savedAt on disconnect so the 90s reconnect window starts from disconnect time
       this.touchSession();
       if (!this.manualClose) {

@@ -1,5 +1,4 @@
-import { GHOST_DEFS } from '../shared/constants.js';
-import { MAP_DATA } from '../shared/mapData.js';
+import { FLOOR_HEIGHT, GHOST_DEFS } from '../shared/constants.js';
 import { distance3D } from '../shared/physics.js';
 import type { GameEngine, InternalPlayer } from './gameEngine.js';
 
@@ -28,19 +27,19 @@ export function executeGhostSkill(
         ghost.speedBoostTimer = Math.max(ghost.speedBoostTimer, def.skill1.durationSec);
         ghost.speedBoostMult = Math.max(ghost.speedBoostMult, 1.2);
         engine.emitSoundPulse(ghost.x, ghost.y, ghost.z, 'fuse', 26, false);
-        engine.broadcastToast('断电！全楼应急灯被强行拉闸！', 'danger');
+        engine.broadcastToast('断电！全区应急灯被强行拉闸！', 'danger');
         return true;
       } else {
-        // Kick open nearest closed or bolted non-cell door within 3.2m (P2-02)
+        // Kick open nearest closed/bolted non-cell door (including B1 blast shutters!) within 3.2m
         const targetDoor = engine.findNearestDoor(
           ghost.x,
           ghost.y,
           ghost.z,
           3.2,
-          (st, def) => !def.isCellDoor && (st === 'closed' || st === 'bolted'),
+          (st, d) => !d.isCellDoor && (st === 'closed' || st === 'bolted'),
         );
         if (!targetDoor) {
-          engine.sendToastTo(ghost.id, '前方 3 米内没有可踹碎的房门', 'warn');
+          engine.sendToastTo(ghost.id, '前方 3 米内没有可踹碎的房门或防爆铁闸', 'warn');
           return false;
         }
         ghost.skill2Cd = def.skill2.cooldownSec;
@@ -49,14 +48,14 @@ export function executeGhostSkill(
           doorState.state = 'broken';
           doorState.boltHp = 0;
         }
-        engine.emitSoundPulse(targetDoor.x, targetDoor.floor * 3.6, targetDoor.z, 'break_door', 28, true);
-        // Stun/slow survivors near the smashed door
+        const doorY = targetDoor.floor * FLOOR_HEIGHT;
+        engine.emitSoundPulse(targetDoor.x, doorY, targetDoor.z, 'break_door', 28, true);
         for (const p of engine.players.values()) {
           if (p.role === 'survivor' && p.status === 'alive') {
-            const d = distance3D(p.x, p.y, p.z, targetDoor.x, targetDoor.floor * 3.6, targetDoor.z);
+            const d = distance3D(p.x, p.y, p.z, targetDoor.x, doorY, targetDoor.z);
             if (d <= 3.2) {
               p.slowedTimer = Math.max(p.slowedTimer, def.skill2.durationSec);
-              engine.sendToastTo(p.id, '房门被暴力踹碎，你被震慑减速了！', 'danger');
+              engine.sendToastTo(p.id, '阻挡门闸被暴力踹碎，你被震慑减速了！', 'danger');
             }
           }
         }
@@ -67,7 +66,6 @@ export function executeGhostSkill(
     case 'mimic': {
       if (skillIndex === 1) {
         if (ghost.disguiseAsPlayerId) {
-          // Manual reveal -> jumpscare nearby survivors
           engine.revealMimic(ghost, true);
           return true;
         }
@@ -86,8 +84,8 @@ export function executeGhostSkill(
         ghost.skill2Cd = def.skill2.cooldownSec;
         const dirX = -Math.sin(ghost.yaw);
         const dirZ = -Math.cos(ghost.yaw);
-        const dx = Math.max(MAP_DATA.bounds.minX + 1, Math.min(MAP_DATA.bounds.maxX - 1, ghost.x + dirX * 12));
-        const dz = Math.max(MAP_DATA.bounds.minZ + 1, Math.min(MAP_DATA.bounds.maxZ - 1, ghost.z + dirZ * 12));
+        const dx = Math.max(engine.map.bounds.minX + 1, Math.min(engine.map.bounds.maxX - 1, ghost.x + dirX * 12));
+        const dz = Math.max(engine.map.bounds.minZ + 1, Math.min(engine.map.bounds.maxZ - 1, ghost.z + dirZ * 12));
         engine.decoyEmitters.push({
           x: dx,
           y: ghost.y,
@@ -117,8 +115,9 @@ export function executeGhostSkill(
         return true;
       } else {
         ghost.skill2Cd = def.skill2.cooldownSec;
-        ghost.wraithAnchorIndex = (ghost.wraithAnchorIndex + 1) % MAP_DATA.wraithAnchors.length;
-        const anchor = MAP_DATA.wraithAnchors[ghost.wraithAnchorIndex];
+        const anchors = engine.map.wraithAnchors;
+        ghost.wraithAnchorIndex = (ghost.wraithAnchorIndex + 1) % anchors.length;
+        const anchor = anchors[ghost.wraithAnchorIndex];
         ghost.x = anchor.x;
         ghost.y = anchor.y;
         ghost.z = anchor.z;
@@ -134,20 +133,20 @@ export function executeGhostSkill(
         ghost.blindChargeTimer = def.skill1.durationSec;
         ghost.speedBoostTimer = Math.max(ghost.speedBoostTimer, def.skill1.durationSec);
         ghost.speedBoostMult = Math.max(ghost.speedBoostMult, 1.38);
-        // Orient toward most recent sound pulse within last 8s if available (P2-01)
         if (engine.lastLoudSound && engine.elapsedSec - engine.lastLoudSound.atSec <= 8.0) {
           const dx = engine.lastLoudSound.x - ghost.x;
           const dz = engine.lastLoudSound.z - ghost.z;
           ghost.yaw = Math.atan2(-dx, -dz);
         }
         engine.emitSoundPulse(ghost.x, ghost.y, ghost.z, 'shriek', 40, false);
-        engine.broadcastToast('楼道里传来刺耳的非人尖啸！', 'danger');
+        engine.broadcastToast('暗处传来刺耳的非人尖啸！', 'danger');
         return true;
       } else {
         ghost.skill2Cd = def.skill2.cooldownSec;
         ghost.echoScanTimer = def.skill2.durationSec;
         engine.emitSoundPulse(ghost.x, ghost.y, ghost.z, 'shriek', 18, false);
-        engine.sendToastTo(ghost.id, '回声感知激活：4 秒内透视 18 米内移动中的人类', 'info');
+        const scanRadius = engine.map.isOutdoorCampus ? 26 : 18;
+        engine.sendToastTo(ghost.id, `回声感知激活：4 秒内透视 ${scanRadius} 米内移动中的人类`, 'info');
         return true;
       }
     }

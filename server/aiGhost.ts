@@ -1,5 +1,10 @@
-import { CATCH_RANGE, GHOST_BASE_SPEED, GHOST_FINAL_RAGE_MULT } from '../shared/constants.js';
-import { MAP_DATA } from '../shared/mapData.js';
+import {
+  CATCH_RANGE,
+  CROUCH_EYE_HEIGHT,
+  GHOST_BASE_SPEED,
+  GHOST_FINAL_RAGE_MULT,
+  PLAYER_EYE_HEIGHT,
+} from '../shared/constants.js';
 import { distance3D, hasLineOfSight, moveWithCollision } from '../shared/physics.js';
 import type { GameEngine, InternalPlayer } from './gameEngine.js';
 
@@ -10,11 +15,12 @@ export class AiGhostController {
   private lastX = 0;
   private lastZ = 0;
 
-  private initNearestWaypoint(ghost: InternalPlayer): void {
+  private initNearestWaypoint(engine: GameEngine, ghost: InternalPlayer): void {
+    const waypoints = engine.map.aiPatrolWaypoints;
     let bestIdx = 0;
     let bestDist = Infinity;
-    for (let i = 0; i < MAP_DATA.aiPatrolWaypoints.length; i++) {
-      const wp = MAP_DATA.aiPatrolWaypoints[i];
+    for (let i = 0; i < waypoints.length; i++) {
+      const wp = waypoints[i];
       if (Math.abs(wp.y - ghost.y) > 1.0) continue;
       const d = Math.hypot(wp.x - ghost.x, wp.z - ghost.z);
       if (d < bestDist) {
@@ -28,18 +34,23 @@ export class AiGhostController {
   }
 
   update(engine: GameEngine, ghost: InternalPlayer, dt: number): void {
+    const waypoints = engine.map.aiPatrolWaypoints;
     if (this.waypointIndex < 0) {
-      this.initNearestWaypoint(ghost);
+      this.initNearestWaypoint(engine, ghost);
     }
     if (ghost.stunnedTimer > 0) return;
 
-    // 1. Check line-of-sight to any alive, non-hiding survivor within 12m
+    // 1. Check line-of-sight to any alive, non-hiding survivor (respecting crouching behind half-height bathhouse walls!)
     let visibleSurvivor: InternalPlayer | null = null;
-    let bestDist = 12.5;
+    let bestDist = engine.map.isOutdoorCampus ? 16.0 : 12.5;
     for (const p of engine.players.values()) {
       if (p.role !== 'survivor' || p.status !== 'alive' || p.hidingSpotId) continue;
       const d = distance3D(ghost.x, ghost.y, ghost.z, p.x, p.y, p.z);
-      if (d < bestDist && hasLineOfSight(ghost.x, ghost.y, ghost.z, p.x, p.y, p.z, engine)) {
+      const targetEye = p.crouching ? CROUCH_EYE_HEIGHT : PLAYER_EYE_HEIGHT;
+      if (
+        d < bestDist &&
+        hasLineOfSight(ghost.x, ghost.y, ghost.z, p.x, p.y, p.z, engine, engine.map, PLAYER_EYE_HEIGHT, targetEye)
+      ) {
         bestDist = d;
         visibleSurvivor = p;
       }
@@ -53,12 +64,18 @@ export class AiGhostController {
         expiresAt: engine.elapsedSec + 4.5,
       };
     } else if (engine.soundPulses.length > 0) {
-      // 2. React to loudest / highest priority sound pulse (alarm > fuse/gate > door/footstep)
       let bestPulse = null;
       let bestPriority = -1;
       for (const sp of engine.soundPulses) {
         if (!sp.visibleToGhost) continue;
-        const prio = sp.kind === 'alarm' ? 4 : sp.kind === 'fuse' || sp.kind === 'gate' ? 3 : sp.kind === 'door' ? 2 : 1;
+        const prio =
+          sp.kind === 'alarm'
+            ? 4
+            : sp.kind === 'fuse' || sp.kind === 'gate' || sp.kind === 'blast_shutter'
+              ? 3
+              : sp.kind === 'door'
+                ? 2
+                : 1;
         const d = distance3D(ghost.x, ghost.y, ghost.z, sp.x, sp.y, sp.z);
         if (d <= sp.radius * 1.4 && prio >= bestPriority) {
           bestPriority = prio;
@@ -80,46 +97,59 @@ export class AiGhostController {
     }
 
     // 3. Determine navigation target (chase or patrol)
-    const wp = MAP_DATA.aiPatrolWaypoints[this.waypointIndex];
-    const target = this.chaseTarget && Math.abs(this.chaseTarget.y - ghost.y) < 1.8
-      ? this.chaseTarget
-      : wp;
+    const wp = waypoints[this.waypointIndex];
+    const target = this.chaseTarget && Math.abs(this.chaseTarget.y - ghost.y) < 1.8 ? this.chaseTarget : wp;
 
     const dx = target.x - ghost.x;
     const dz = target.z - ghost.z;
     const horizDist = Math.hypot(dx, dz);
 
-    if (horizDist < 0.85) {
+    if (horizDist < 0.65) {
       if (this.chaseTarget && target === this.chaseTarget) {
         this.chaseTarget = null;
       } else {
-        this.waypointIndex = (this.waypointIndex + 1) % MAP_DATA.aiPatrolWaypoints.length;
+        this.waypointIndex = (this.waypointIndex + 1) % waypoints.length;
       }
     } else {
-      const speedMult = engine.phase === 'FINAL_ESCAPE' ? GHOST_FINAL_RAGE_MULT : 0.92;
+      const campusPace = engine.map.isOutdoorCampus ? 1.12 : 1.0;
+      const speedMult = (engine.phase === 'FINAL_ESCAPE' ? GHOST_FINAL_RAGE_MULT : 0.92) * campusPace;
       const speed = GHOST_BASE_SPEED * speedMult;
       const vx = (dx / horizDist) * speed * dt;
       const vz = (dz / horizDist) * speed * dt;
       ghost.yaw = Math.atan2(-dx, -dz);
 
-      const moved = moveWithCollision(ghost.x, ghost.y, ghost.z, vx, vz, engine, engine.finalGateOpen);
+      const moved = moveWithCollision(
+        ghost.x,
+        ghost.y,
+        ghost.z,
+        vx,
+        vz,
+        engine,
+        engine.finalGateOpen,
+        undefined,
+        engine.map,
+      );
       ghost.x = moved.x;
       ghost.y = moved.y;
       ghost.z = moved.z;
 
-      // Open or break any closed/bolted door directly blocking the AI
-      const blockingDoor = engine.findNearestDoor(ghost.x, ghost.y, ghost.z, 1.85, (st) => st === 'closed' || st === 'bolted');
+      const blockingDoor = engine.findNearestDoor(
+        ghost.x,
+        ghost.y,
+        ghost.z,
+        1.95,
+        (st, def) => !def.isCellDoor && (st === 'closed' || st === 'bolted'),
+      );
       if (blockingDoor && ghost.attackCd <= 0) {
         engine.handleGhostAttack(ghost.id);
       }
 
-      // Stuck recovery: advance waypoint if barely moved for 2s
       if (Math.hypot(ghost.x - this.lastX, ghost.z - this.lastZ) < 0.02) {
         this.stuckTimer += dt;
         if (this.stuckTimer > 2.0) {
           this.stuckTimer = 0;
           this.chaseTarget = null;
-          this.waypointIndex = (this.waypointIndex + 1) % MAP_DATA.aiPatrolWaypoints.length;
+          this.waypointIndex = (this.waypointIndex + 1) % waypoints.length;
         }
       } else {
         this.stuckTimer = 0;
@@ -128,9 +158,15 @@ export class AiGhostController {
       this.lastZ = ghost.z;
     }
 
-    // 4. Catch survivor if within catch range
-    if (visibleSurvivor && bestDist <= CATCH_RANGE && ghost.attackCd <= 0) {
-      engine.handleGhostAttack(ghost.id);
+    // 4. Catch survivor in reach
+    if (ghost.attackCd <= 0) {
+      for (const p of engine.players.values()) {
+        if (p.role !== 'survivor' || p.status !== 'alive' || p.hidingSpotId) continue;
+        if (distance3D(ghost.x, ghost.y, ghost.z, p.x, p.y, p.z) <= CATCH_RANGE) {
+          engine.handleGhostAttack(ghost.id);
+          break;
+        }
+      }
     }
   }
 }

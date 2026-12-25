@@ -47,12 +47,27 @@
           <div class="channel-track"><div id="channel-fill"></div></div>
         </div>
         <div id="trapped-overlay" class="hidden">
-          <div class="trapped-title">你被困在 1F 禁闭小黑屋！</div>
+          <div id="trapped-title" class="trapped-title">你被困在禁闭关押点！</div>
           <div id="trapped-countdown" class="trapped-sub">60.0s 后将彻底阵亡并倒戈化作伥鬼……</div>
         </div>
         <div id="escaped-overlay" class="hidden">
-          <div class="escaped-title">已冲出宿舍大铁门 · 安全逃生</div>
+          <div class="escaped-title">已冲出封锁大门 · 安全逃生</div>
           <div class="escaped-sub">等待其他舍友撤离或对局结算……</div>
+        </div>
+
+        <!-- 5-Second Fixed Campus Blueprint Overlay (AC-30 / WL-10: never shows Ghost) -->
+        <div id="map-board-overlay" class="hidden">
+          <div class="map-board-card">
+            <div id="map-board-countdown" class="map-board-header">低头查看校园平面图 · 5.0s 后自动收起</div>
+            <canvas id="map-board-canvas" width="520" height="410"></canvas>
+            <div class="map-board-legend">
+              <span style="color:#38bdf8">● 你的位置</span>
+              <span style="color:#ef4444">● 未修电闸</span>
+              <span style="color:#22c55e">● 已修电闸 / ★ 双逃生门</span>
+              <span style="color:#f59e0b">■ 3处关押点</span>
+              <span style="color:#fb923c">┄ B1地下管廊</span>
+            </div>
+          </div>
         </div>
 
         <!-- Toast Notifications -->

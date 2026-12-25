@@ -1,15 +1,17 @@
 import crypto from 'node:crypto';
 import type { WebSocket } from 'ws';
 import {
+  DEFAULT_MAP_ID,
   EMPTY_ROOM_TTL_MS,
   GHOST_LIST,
+  MAP_LIST,
   RECONNECT_GRACE_MS,
   ROOM_MAX_PLAYERS,
   ROOM_MIN_PLAYERS,
   SERVER_TICK_MS,
   type GhostType,
 } from '../shared/constants.js';
-import { MAP_DATA } from '../shared/mapData.js';
+import { getMapData } from '../shared/mapData.js';
 import type { C2SMessage, MatchSummaryPayload, RoomLobbySnapshot, RoomSettings, S2CMessage } from '../shared/protocol.js';
 import { GameEngine, type MatchParticipantInit } from './gameEngine.js';
 
@@ -102,6 +104,7 @@ export class RoomManager {
           durationPreset: 'standard',
           ghostPlayerId: null,
           useAiGhost: false,
+          mapId: DEFAULT_MAP_ID,
         },
         sessions: new Map([[playerId, session]]),
         engine: null,
@@ -155,10 +158,24 @@ export class RoomManager {
               room.engine.setPlayerConnected(existing.id, true);
               if (room.lastSummary) {
                 // F-03: Match already ended -> replay GAME_OVER summary with current hostId
-                this.send(ws, { type: 'GAME_START', seed: room.engine.seed, mapVersion: MAP_DATA.version, myPlayerId: existing.id, hostId: room.hostId });
+                this.send(ws, {
+                  type: 'GAME_START',
+                  seed: room.engine.seed,
+                  mapId: room.engine.mapId,
+                  mapVersion: room.engine.map.version,
+                  myPlayerId: existing.id,
+                  hostId: room.hostId,
+                });
                 this.send(ws, { type: 'GAME_OVER', summary: room.lastSummary, hostId: room.hostId });
               } else {
-                this.send(ws, { type: 'GAME_START', seed: room.engine.seed, mapVersion: MAP_DATA.version, myPlayerId: existing.id, hostId: room.hostId });
+                this.send(ws, {
+                  type: 'GAME_START',
+                  seed: room.engine.seed,
+                  mapId: room.engine.mapId,
+                  mapVersion: room.engine.map.version,
+                  myPlayerId: existing.id,
+                  hostId: room.hostId,
+                });
                 this.send(ws, { type: 'GAME_STATE', state: room.engine.buildSnapshotForPlayer(existing.id) });
                 this.send(ws, { type: 'TOAST', message: '断线重连成功，已回到原角色！', level: 'info' });
               }
@@ -236,6 +253,9 @@ export class RoomManager {
         if (room.hostId !== session.id || room.engine) return;
         if (msg.settings.durationPreset === 'standard' || msg.settings.durationPreset === 'quick') {
           room.settings.durationPreset = msg.settings.durationPreset;
+        }
+        if (msg.settings.mapId && MAP_LIST.includes(msg.settings.mapId)) {
+          room.settings.mapId = msg.settings.mapId;
         }
         if (typeof msg.settings.useAiGhost === 'boolean') {
           room.settings.useAiGhost = msg.settings.useAiGhost;
@@ -415,36 +435,51 @@ export class RoomManager {
     }
 
     const seed = Math.floor(Math.random() * 0x7fffffff) + 1;
-    room.engine = new GameEngine(participants, chosenGhostType, room.settings.durationPreset, seed, {
-      onToast: (playerId, message, level) => {
-        if (playerId) {
-          const target = room.sessions.get(playerId);
-          this.send(target?.ws ?? null, { type: 'TOAST', message, level });
-        } else {
-          for (const s of room.sessions.values()) {
-            this.send(s.ws, { type: 'TOAST', message, level });
+    const mapData = getMapData(room.settings.mapId);
+    room.engine = new GameEngine(
+      participants,
+      chosenGhostType,
+      room.settings.durationPreset,
+      seed,
+      {
+        onToast: (playerId, message, level) => {
+          if (playerId) {
+            const target = room.sessions.get(playerId);
+            this.send(target?.ws ?? null, { type: 'TOAST', message, level });
+          } else {
+            for (const s of room.sessions.values()) {
+              this.send(s.ws, { type: 'TOAST', message, level });
+            }
           }
-        }
+        },
+        onJumpscare: (playerId, payload) => {
+          const target = room.sessions.get(playerId);
+          this.send(target?.ws ?? null, { type: 'JUMPSCARE', payload });
+        },
+        onGameOver: (summary) => {
+          room.lastSummary = summary;
+          for (const s of room.sessions.values()) {
+            this.send(s.ws, { type: 'GAME_OVER', summary, hostId: room.hostId });
+          }
+          if (room.tickTimer) {
+            clearInterval(room.tickTimer);
+            room.tickTimer = null;
+          }
+        },
       },
-      onJumpscare: (playerId, payload) => {
-        const target = room.sessions.get(playerId);
-        this.send(target?.ws ?? null, { type: 'JUMPSCARE', payload });
-      },
-      onGameOver: (summary) => {
-        room.lastSummary = summary;
-        for (const s of room.sessions.values()) {
-          this.send(s.ws, { type: 'GAME_OVER', summary, hostId: room.hostId });
-        }
-        if (room.tickTimer) {
-          clearInterval(room.tickTimer);
-          room.tickTimer = null;
-        }
-      },
-    });
+      room.settings.mapId,
+    );
     room.engine.setHostId(room.hostId);
 
     for (const s of room.sessions.values()) {
-      this.send(s.ws, { type: 'GAME_START', seed, mapVersion: MAP_DATA.version, myPlayerId: s.id, hostId: room.hostId });
+      this.send(s.ws, {
+        type: 'GAME_START',
+        seed,
+        mapId: room.settings.mapId,
+        mapVersion: mapData.version,
+        myPlayerId: s.id,
+        hostId: room.hostId,
+      });
     }
 
     // Immediate initial state push

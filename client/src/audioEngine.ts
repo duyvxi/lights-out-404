@@ -183,6 +183,26 @@ export class HorrorAudioEngine {
         osc.start(now);
         osc.stop(now + 0.42);
         break;
+
+      case 'blast_shutter':
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(140, now);
+        osc.frequency.exponentialRampToValueAtTime(36, now + 0.42);
+        gain.gain.setValueAtTime(0.5, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.46);
+        osc.start(now);
+        osc.stop(now + 0.48);
+        break;
+
+      case 'spectral_warp':
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(420, now);
+        osc.frequency.exponentialRampToValueAtTime(78, now + 0.65);
+        gain.gain.setValueAtTime(0.35, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.7);
+        osc.start(now);
+        osc.stop(now + 0.72);
+        break;
     }
   }
 

@@ -1,3 +1,4 @@
+import { DEFAULT_MAP_ID, type MapId } from '../../shared/constants.js';
 import type { GameStateSnapshot, RoomLobbySnapshot, S2CMessage } from '../../shared/protocol.js';
 import { HorrorAudioEngine } from './audioEngine.js';
 import { CrossPlatformControls } from './controls.js';
@@ -5,6 +6,7 @@ import { GameNetworkClient } from './network.js';
 import { DormSceneRenderer } from './sceneBuilder.js';
 import { HudUI } from './ui/hud.js';
 import { LobbyUI } from './ui/lobby.js';
+import { MapBoardUI } from './ui/mapBoard.js';
 import { SummaryUI } from './ui/summary.js';
 import { VhsOverlayController } from './vhsOverlay.js';
 
@@ -21,10 +23,12 @@ class LightsOut404App {
   private controls: CrossPlatformControls;
   private lobbyUI: LobbyUI;
   private hudUI: HudUI;
+  private mapBoardUI = new MapBoardUI();
   private summaryUI: SummaryUI;
 
   private myPlayerId = '';
   private currentHostId = '';
+  private currentMapId: MapId = DEFAULT_MAP_ID;
   private currentLobby: RoomLobbySnapshot | null = null;
   private latestState: GameStateSnapshot | null = null;
   private inMatch = false;
@@ -84,7 +88,7 @@ class LightsOut404App {
 
   private ensureRenderer(): DormSceneRenderer {
     if (!this.sceneRenderer) {
-      this.sceneRenderer = new DormSceneRenderer(this.canvasEl);
+      this.sceneRenderer = new DormSceneRenderer(this.canvasEl, this.currentMapId);
     }
     return this.sceneRenderer;
   }
@@ -113,13 +117,16 @@ class LightsOut404App {
       case 'GAME_START': {
         this.myPlayerId = msg.myPlayerId;
         this.currentHostId = msg.hostId;
+        this.currentMapId = msg.mapId ?? DEFAULT_MAP_ID;
         this.network.touchSession();
         this.inMatch = true;
         this.orientedOnce = false;
         this.lobbyUI.hide();
         this.summaryUI.hide();
         this.viewportEl.classList.remove('hidden');
-        this.ensureRenderer().resize();
+        const renderer = this.ensureRenderer();
+        renderer.loadMap(this.currentMapId);
+        renderer.resize();
         this.controls.setActive(true);
         this.audio.unlock();
         break;
@@ -141,6 +148,7 @@ class LightsOut404App {
         }
         this.audio.processSoundPulses(msg.state.soundPulses);
         this.hudUI.update(msg.state, this.myPlayerId);
+        this.mapBoardUI.update(msg.state, this.myPlayerId);
         break;
       }
 

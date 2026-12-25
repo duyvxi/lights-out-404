@@ -1,5 +1,5 @@
 import { GHOST_DEFS, ITEM_DEFS } from '../../../shared/constants.js';
-import { getRoomAt } from '../../../shared/mapData.js';
+import { getFloorLabel, getMapData, getRoomAt } from '../../../shared/mapData.js';
 import type { GameStateSnapshot } from '../../../shared/protocol.js';
 
 export class HudUI {
@@ -12,6 +12,7 @@ export class HudUI {
   private channelLabel = document.getElementById('channel-label')!;
   private channelFill = document.getElementById('channel-fill')!;
   private trappedOverlay = document.getElementById('trapped-overlay')!;
+  private trappedTitle = document.getElementById('trapped-title');
   private trappedCountdown = document.getElementById('trapped-countdown')!;
   private escapedOverlay = document.getElementById('escaped-overlay')!;
   private toastStack = document.getElementById('toast-stack')!;
@@ -62,23 +63,30 @@ export class HudUI {
     const ss = String(rem % 60).padStart(2, '0');
     this.matchTimer.textContent = `${mm}:${ss}`;
 
+    const map = getMapData(state.mapId);
+    const hasDualGates = map.exitGates.length > 1;
+
     // Phase banner & objective detail
     if (state.phase === 'POWER_OUT') {
       this.phaseBanner.textContent = '阶段一：拉闸通电';
       this.phaseBanner.classList.remove('danger');
-      this.objectiveDetail.textContent = `修复配电闸 ${state.powerPanelsRepaired}/${state.powerPanelsRequired}（先拾取保险丝）`;
+      this.objectiveDetail.textContent = `修复配电闸 ${state.powerPanelsRepaired}/${state.powerPanelsRequired}（先拾取保险丝${map.mapBoards.length > 0 ? ' · 公告栏/值班室按 E 查图' : ''}）`;
     } else if (state.phase === 'KEY_HUNT') {
       this.phaseBanner.textContent = '阶段二：搜寻钥匙与门禁密码';
       this.phaseBanner.classList.remove('danger');
       this.objectiveDetail.textContent = `大门钥匙：${state.hasGateKey ? '已找到' : '未找到'} ｜ 门禁密码：${state.hasGatePassword ? '已找到' : '未找到'}`;
     } else if (state.phase === 'FINAL_ESCAPE') {
       this.phaseBanner.textContent = state.finalGateOpen
-        ? '阶段三：大铁门已升起！立刻冲出撤离！'
-        : `终局警报：大铁门升起倒计时 ${state.finalGateTimer.toFixed(1)}s`;
+        ? hasDualGates
+          ? '阶段三：双逃生门已开启！立刻冲出撤离！'
+          : '阶段三：大铁门已升起！立刻冲出撤离！'
+        : `终局警报：逃生大门开启倒计时 ${state.finalGateTimer.toFixed(1)}s`;
       this.phaseBanner.classList.add('danger');
       this.objectiveDetail.textContent = state.finalGateOpen
-        ? '目标：穿过 1F 一楼大厅大铁门！'
-        : '全楼红灯爆闪 · 主鬼狂暴加速 · 坚持 30 秒！';
+        ? hasDualGates
+          ? '目标：冲出【正南主校门】或【东北后山铁栅门】！'
+          : '目标：穿过 1F 一楼大厅大铁门！'
+        : '全区红灯爆闪 · 主鬼狂暴加速 · 坚持 30 秒！';
     }
 
     if (state.clueHint && state.phase === 'KEY_HUNT') {
@@ -91,8 +99,8 @@ export class HudUI {
     const me = state.players.find((p) => p.id === selfId);
     if (!me) return;
 
-    const room = getRoomAt(me.x, me.y, me.z);
-    const floorTag = me.y >= 1.8 ? '2F' : '1F';
+    const room = getRoomAt(me.x, me.y, me.z, map);
+    const floorTag = getFloorLabel(me.y);
     const roleTag =
       me.role === 'ghost' && me.ghostType
         ? `主鬼·${GHOST_DEFS[me.ghostType].name}`
@@ -101,11 +109,14 @@ export class HudUI {
           : me.hidingSpotId
             ? '躲藏中（按 E 出来）'
             : '幸存舍友';
-    this.roomIndicator.textContent = `${floorTag} · ${room?.name ?? '楼梯间'} ｜ ${roleTag}`;
+    this.roomIndicator.textContent = `${floorTag} · ${room?.name ?? '通道/楼梯间'} ｜ ${roleTag}`;
 
     // Trapped / Escaped overlays
     this.trappedOverlay.classList.toggle('hidden', me.status !== 'trapped');
     if (me.status === 'trapped') {
+      if (this.trappedTitle) {
+        this.trappedTitle.textContent = `你被困在【${room?.name ?? '禁闭关押点'}】！`;
+      }
       this.trappedCountdown.textContent = `${me.trappedTimer.toFixed(1)}s 后将彻底阵亡并倒戈化作伥鬼……等待舍友撬门营救！`;
     }
     this.escapedOverlay.classList.toggle('hidden', me.status !== 'escaped');
@@ -137,8 +148,14 @@ export class HudUI {
       this.slot0.textContent = inv[0] ? `[1] ${ITEM_DEFS[inv[0]].shortName}` : '[1] 空';
       this.slot1.textContent = inv[1] ? `[2] ${ITEM_DEFS[inv[1]].shortName}` : '[2] 空';
     } else {
+      const warpNote =
+        isGhost && map.spectralNodes.length > 0
+          ? (me.spectralWarpCd ?? 0) > 0
+            ? ` · 紫圈灵异穿行冷却(${Math.ceil(me.spectralWarpCd ?? 0)}s)`
+            : ' · 靠近紫圈按 E 跨区灵异穿行'
+          : '';
       this.pcHint.textContent = isGhost
-        ? '点击画面锁定视角 · WASD移动 · 左键/空格抓捕破门 · Q技能1 · R技能2 · E开门 · X急转180° · ESC解锁鼠标'
+        ? `点击画面锁定视角 · WASD移动 · 左键/空格抓捕破门 · Q技能1 · R技能2 · E开门/穿行${warpNote} · X急转180° · ESC解锁鼠标`
         : '点击画面锁定视角 · WASD移动 · 左键/空格纠缠减速并向主鬼报点 · E开门 · X急转180°（注意躲避强光手电）';
       const atkCd = me.attackCd ?? 0;
       this.btnAttack.disabled = atkCd > 0;

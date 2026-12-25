@@ -1,13 +1,15 @@
 import Peer, { type DataConnection } from 'peerjs';
 import {
+  DEFAULT_MAP_ID,
   GHOST_LIST,
+  MAP_LIST,
   RECONNECT_GRACE_MS,
   ROOM_MAX_PLAYERS,
   ROOM_MIN_PLAYERS,
   SERVER_TICK_MS,
   type GhostType,
 } from '../../shared/constants.js';
-import { MAP_DATA } from '../../shared/mapData.js';
+import { getMapData } from '../../shared/mapData.js';
 import type {
   C2SMessage,
   MatchSummaryPayload,
@@ -59,7 +61,12 @@ export class BrowserP2PTransport {
   private hostPeer: Peer | null = null;
   private hostRoomCode = '';
   private hostPlayerId = '';
-  private hostSettings: RoomSettings = { durationPreset: 'standard', ghostPlayerId: null, useAiGhost: false };
+  private hostSettings: RoomSettings = {
+    durationPreset: 'standard',
+    ghostPlayerId: null,
+    useAiGhost: false,
+    mapId: DEFAULT_MAP_ID,
+  };
   private hostMembers = new Map<string, HostMember>();
   private hostConnToId = new Map<DataConnection, string>();
   private hostEngine: GameEngine | null = null;
@@ -135,7 +142,12 @@ export class BrowserP2PTransport {
     const localId = makeId();
     this.hostRoomCode = code;
     this.hostPlayerId = localId;
-    this.hostSettings = { durationPreset: 'standard', ghostPlayerId: null, useAiGhost: false };
+    this.hostSettings = {
+      durationPreset: 'standard',
+      ghostPlayerId: null,
+      useAiGhost: false,
+      mapId: DEFAULT_MAP_ID,
+    };
     this.hostMembers.set(localId, {
       id: localId,
       nickname: sanitizeNick(nickname),
@@ -239,7 +251,8 @@ export class BrowserP2PTransport {
               this.sendToMember(existing, {
                 type: 'GAME_START',
                 seed: this.hostEngine.seed,
-                mapVersion: MAP_DATA.version,
+                mapId: this.hostEngine.mapId,
+                mapVersion: this.hostEngine.map.version,
                 myPlayerId: existing.id,
                 hostId: this.hostPlayerId,
               });
@@ -315,6 +328,15 @@ export class BrowserP2PTransport {
     m.disconnectedAt = Date.now();
     if (this.hostEngine) {
       this.hostEngine.setPlayerConnected(id, false);
+      for (const member of this.hostMembers.values()) {
+        if (member.connected) {
+          this.sendToMember(member, {
+            type: 'TOAST',
+            message: `【${m.nickname}】P2P 连接断开（90秒内可凭房号重连）`,
+            level: 'warn',
+          });
+        }
+      }
     } else {
       this.broadcastHostLobby();
     }
@@ -345,6 +367,9 @@ export class BrowserP2PTransport {
         if (playerId !== this.hostPlayerId || this.hostEngine) return;
         if (msg.settings.durationPreset === 'standard' || msg.settings.durationPreset === 'quick') {
           this.hostSettings.durationPreset = msg.settings.durationPreset;
+        }
+        if (msg.settings.mapId && MAP_LIST.includes(msg.settings.mapId)) {
+          this.hostSettings.mapId = msg.settings.mapId;
         }
         if (typeof msg.settings.useAiGhost === 'boolean') {
           this.hostSettings.useAiGhost = msg.settings.useAiGhost;
@@ -457,39 +482,48 @@ export class BrowserP2PTransport {
     }
 
     const seed = Math.floor(Math.random() * 0x7fffffff) + 1;
-    this.hostEngine = new GameEngine(participants, chosenGhostType, this.hostSettings.durationPreset, seed, {
-      onToast: (playerId, message, level) => {
-        if (playerId) {
-          const m = this.hostMembers.get(playerId);
-          if (m) this.sendToMember(m, { type: 'TOAST', message, level });
-        } else {
-          for (const m of this.hostMembers.values()) {
-            this.sendToMember(m, { type: 'TOAST', message, level });
+    const mapData = getMapData(this.hostSettings.mapId);
+    this.hostEngine = new GameEngine(
+      participants,
+      chosenGhostType,
+      this.hostSettings.durationPreset,
+      seed,
+      {
+        onToast: (playerId, message, level) => {
+          if (playerId) {
+            const m = this.hostMembers.get(playerId);
+            if (m) this.sendToMember(m, { type: 'TOAST', message, level });
+          } else {
+            for (const m of this.hostMembers.values()) {
+              this.sendToMember(m, { type: 'TOAST', message, level });
+            }
           }
-        }
+        },
+        onJumpscare: (playerId, payload) => {
+          const m = this.hostMembers.get(playerId);
+          if (m) this.sendToMember(m, { type: 'JUMPSCARE', payload });
+        },
+        onGameOver: (summary) => {
+          this.hostLastSummary = summary;
+          for (const m of this.hostMembers.values()) {
+            this.sendToMember(m, { type: 'GAME_OVER', summary, hostId: this.hostPlayerId });
+          }
+          if (this.hostTickTimer) {
+            clearInterval(this.hostTickTimer);
+            this.hostTickTimer = null;
+          }
+        },
       },
-      onJumpscare: (playerId, payload) => {
-        const m = this.hostMembers.get(playerId);
-        if (m) this.sendToMember(m, { type: 'JUMPSCARE', payload });
-      },
-      onGameOver: (summary) => {
-        this.hostLastSummary = summary;
-        for (const m of this.hostMembers.values()) {
-          this.sendToMember(m, { type: 'GAME_OVER', summary, hostId: this.hostPlayerId });
-        }
-        if (this.hostTickTimer) {
-          clearInterval(this.hostTickTimer);
-          this.hostTickTimer = null;
-        }
-      },
-    });
+      this.hostSettings.mapId,
+    );
     this.hostEngine.setHostId(this.hostPlayerId);
 
     for (const m of this.hostMembers.values()) {
       this.sendToMember(m, {
         type: 'GAME_START',
         seed,
-        mapVersion: MAP_DATA.version,
+        mapId: this.hostSettings.mapId,
+        mapVersion: mapData.version,
         myPlayerId: m.id,
         hostId: this.hostPlayerId,
       });
@@ -607,6 +641,11 @@ export class BrowserP2PTransport {
 
       conn.on('close', () => {
         this.onStatusCb(false, '与房主 P2P 连接已断开');
+        this.onMessageCb({
+          type: 'TOAST',
+          message: '与房主的 P2P 连接已断开，请刷新或重新输入房号重连',
+          level: 'danger',
+        });
       });
 
       conn.on('error', () => {
