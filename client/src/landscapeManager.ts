@@ -16,11 +16,13 @@ type LockableScreenOrientation = ScreenOrientation & {
 export class LandscapeManager {
   private viewportEl: HTMLElement;
   private summaryEl: HTMLElement;
+  private settingsEl: HTMLElement | null;
   private hintToastEl: HTMLElement | null;
   private fullscreenBtn: HTMLElement | null;
   private onLayoutChange: (layout: LandscapeLayout) => void;
 
   private enforceLandscape = false;
+  private settingsOpen = false;
   private currentLayout: LandscapeLayout;
   private hintShownForCurrentSession = false;
   private hintTimer: number | null = null;
@@ -29,9 +31,11 @@ export class LandscapeManager {
     viewportEl: HTMLElement,
     summaryEl: HTMLElement,
     onLayoutChange: (layout: LandscapeLayout) => void,
+    settingsEl?: HTMLElement | null,
   ) {
     this.viewportEl = viewportEl;
     this.summaryEl = summaryEl;
+    this.settingsEl = settingsEl ?? null;
     this.hintToastEl = document.getElementById('landscape-hint-toast');
     this.fullscreenBtn = document.getElementById('btn-fullscreen-landscape');
     this.onLayoutChange = onLayoutChange;
@@ -70,6 +74,15 @@ export class LandscapeManager {
       this.hintShownForCurrentSession = false;
       this.hideHint();
     }
+    this.refresh();
+  }
+
+  setSettingsOpen(open: boolean): void {
+    if (this.settingsOpen === open) {
+      this.refresh();
+      return;
+    }
+    this.settingsOpen = open;
     this.refresh();
   }
 
@@ -158,15 +171,21 @@ export class LandscapeManager {
     const vh = vv ? vv.height : window.innerHeight;
     const coarse = window.matchMedia('(pointer: coarse)').matches;
     const hasTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
-    return computeLandscapeLayout(vw, vh, this.enforceLandscape, coarse, hasTouch);
+    const activeEnforce = this.enforceLandscape || this.settingsOpen;
+    return computeLandscapeLayout(vw, vh, activeEnforce, coarse, hasTouch);
   }
 
   private apply(): void {
     const { rotated, logicalWidth, logicalHeight, isMobileLike } = this.currentLayout;
 
-    for (const el of [this.viewportEl, this.summaryEl]) {
-      el.classList.toggle('force-landscape', rotated);
-      if (rotated) {
+    const managedEls: HTMLElement[] = [this.viewportEl, this.summaryEl];
+    if (this.settingsEl) managedEls.push(this.settingsEl);
+
+    for (const el of managedEls) {
+      const shouldRotateEl =
+        el === this.settingsEl ? rotated && this.settingsOpen : rotated && this.enforceLandscape;
+      el.classList.toggle('force-landscape', shouldRotateEl);
+      if (shouldRotateEl) {
         el.style.width = `${logicalWidth}px`;
         el.style.height = `${logicalHeight}px`;
       } else {
@@ -175,17 +194,20 @@ export class LandscapeManager {
       }
     }
 
-    document.documentElement.classList.toggle('mobile-landscape-active', isMobileLike && this.enforceLandscape);
+    document.documentElement.classList.toggle(
+      'mobile-landscape-active',
+      isMobileLike && (this.enforceLandscape || this.settingsOpen),
+    );
 
     if (this.fullscreenBtn) {
       this.fullscreenBtn.classList.toggle('hidden', !isMobileLike);
       this.updateFullscreenButtonLabel();
     }
 
-    if (rotated && !this.hintShownForCurrentSession) {
+    if (rotated && this.enforceLandscape && !this.hintShownForCurrentSession) {
       this.hintShownForCurrentSession = true;
       this.showHint();
-    } else if (!rotated) {
+    } else if (!rotated || !this.enforceLandscape) {
       this.hideHint();
     }
   }

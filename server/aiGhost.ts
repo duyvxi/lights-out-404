@@ -111,8 +111,7 @@ export class AiGhostController {
         this.waypointIndex = (this.waypointIndex + 1) % waypoints.length;
       }
     } else {
-      const campusPace = engine.map.isOutdoorCampus ? 1.12 : 1.0;
-      const speedMult = (engine.phase === 'FINAL_ESCAPE' ? GHOST_FINAL_RAGE_MULT : 0.92) * campusPace;
+      const speedMult = engine.phase === 'FINAL_ESCAPE' ? GHOST_FINAL_RAGE_MULT : 0.92;
       const speed = GHOST_BASE_SPEED * speedMult;
       const vx = (dx / horizDist) * speed * dt;
       const vz = (dz / horizDist) * speed * dt;

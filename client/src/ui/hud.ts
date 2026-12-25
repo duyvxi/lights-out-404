@@ -18,12 +18,15 @@ export class HudUI {
   private toastStack = document.getElementById('toast-stack')!;
 
   private survivorBars = document.getElementById('survivor-bars')!;
+  private staminaLabel = document.getElementById('stamina-label');
   private staminaFill = document.getElementById('stamina-fill')!;
   private batteryFill = document.getElementById('battery-fill')!;
   private fuseBadge = document.getElementById('fuse-badge')!;
   private inventoryBar = document.getElementById('inventory-bar')!;
   private slot0 = document.getElementById('slot-0') as HTMLButtonElement;
   private slot1 = document.getElementById('slot-1') as HTMLButtonElement;
+  private tcSlot0 = document.getElementById('tc-slot-0') as HTMLButtonElement | null;
+  private tcSlot1 = document.getElementById('tc-slot-1') as HTMLButtonElement | null;
 
   private ghostSkillBar = document.getElementById('ghost-skill-bar')!;
   private btnAttack = document.getElementById('btn-ghost-attack') as HTMLButtonElement;
@@ -142,11 +145,21 @@ export class HudUI {
       this.pcHint.textContent =
         '点击画面锁定视角 · WASD移动 · Shift疾跑 · C蹲伏 · E交互/躲藏 · F手电 · 1/2道具 · X急转180° · ESC解锁鼠标';
       this.staminaFill.style.width = `${Math.round(me.stamina ?? 100)}%`;
+      const exhausted = Boolean(me.staminaExhausted);
+      this.staminaFill.classList.toggle('exhausted', exhausted);
+      if (this.staminaLabel) {
+        this.staminaLabel.textContent = exhausted ? '喘息' : '体力';
+        this.staminaLabel.classList.toggle('exhausted-text', exhausted);
+      }
       this.batteryFill.style.width = `${Math.round(me.battery ?? 100)}%`;
       this.fuseBadge.classList.toggle('hidden', !me.hasFuse);
       const inv = me.inventory ?? [];
-      this.slot0.textContent = inv[0] ? `[1] ${ITEM_DEFS[inv[0]].shortName}` : '[1] 空';
-      this.slot1.textContent = inv[1] ? `[2] ${ITEM_DEFS[inv[1]].shortName}` : '[2] 空';
+      const text0 = inv[0] ? `[1] ${ITEM_DEFS[inv[0]].shortName}` : '[1] 空';
+      const text1 = inv[1] ? `[2] ${ITEM_DEFS[inv[1]].shortName}` : '[2] 空';
+      this.slot0.textContent = text0;
+      this.slot1.textContent = text1;
+      if (this.tcSlot0) this.tcSlot0.textContent = text0;
+      if (this.tcSlot1) this.tcSlot1.textContent = text1;
     } else {
       const warpNote =
         isGhost && map.spectralNodes.length > 0
@@ -166,6 +179,18 @@ export class HudUI {
         : atkCd > 0
           ? `抓捕 (${atkCd.toFixed(1)}s)`
           : '[左键] 抓捕/破门';
+
+      const tcAttack = document.getElementById('tc-attack') as HTMLButtonElement | null;
+      if (tcAttack) {
+        tcAttack.disabled = atkCd > 0;
+        tcAttack.textContent = isMinion
+          ? atkCd > 0
+            ? `纠缠 ${atkCd.toFixed(1)}s`
+            : '纠缠报点'
+          : atkCd > 0
+            ? `抓捕 ${atkCd.toFixed(1)}s`
+            : '抓捕/破门';
+      }
 
       this.btnSkill1.classList.toggle('hidden', !isGhost);
       this.btnSkill2.classList.toggle('hidden', !isGhost);

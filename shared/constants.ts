@@ -9,9 +9,9 @@ export const MAP_META: Record<
 > = {
   abandoned_campus: {
     id: 'abandoned_campus',
-    name: '午夜封校 · 废弃老校区',
+    name: '傍晚封校 · 废弃老校区',
     badge: '6.9× 三层立体大图',
-    description: '雾夜中庭 + 老宿舍楼(含404) + 教学楼阶梯教室/标本室 + 旧食堂/迷雾大澡堂 + B1锅炉管廊，双逃生门',
+    description: '暮色中庭 + 老宿舍楼(含404) + 教学楼阶梯教室/标本室 + 旧食堂/迷雾大澡堂 + B1锅炉管廊，双逃生门',
   },
   classic_dorm: {
     id: 'classic_dorm',
@@ -67,17 +67,20 @@ export const PLAYER_RADIUS = 0.36;
 export const PLAYER_EYE_HEIGHT = 1.55;
 export const CROUCH_EYE_HEIGHT = 0.95;
 
-export const SURVIVOR_WALK_SPEED = 3.6;
-export const SURVIVOR_SPRINT_SPEED = 5.4;
-export const SURVIVOR_CROUCH_SPEED = 2.0;
+export const SURVIVOR_WALK_SPEED = 4.0;
+export const SURVIVOR_SPRINT_SPEED = 6.0;
+export const SURVIVOR_CROUCH_SPEED = 2.2;
 
-export const GHOST_BASE_SPEED = 4.35;
+export const GHOST_BASE_SPEED = 4.75;
 export const GHOST_FINAL_RAGE_MULT = 1.18;
 export const MINION_BASE_SPEED = GHOST_BASE_SPEED * 0.92;
 
 export const STAMINA_MAX = 100;
-export const STAMINA_DRAIN_PER_SEC = 24;
-export const STAMINA_REGEN_PER_SEC = 14;
+export const STAMINA_DRAIN_PER_SEC = 16;
+export const STAMINA_REGEN_PER_SEC = 18;
+export const STAMINA_REGEN_DELAY_SEC = 0.8;
+export const STAMINA_EXHAUST_RECOVER_THRESHOLD = 25;
+export const JOYSTICK_SPRINT_RADIUS_RATIO = 1.2;
 
 export const BATTERY_MAX = 100;
 export const BATTERY_DRAIN_PER_SEC = 1.6;

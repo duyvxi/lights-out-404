@@ -590,3 +590,229 @@ test('AC-26, AC-27, AC-28, AC-29, AC-30, AC-31: Abandoned Campus full mechanics 
   assert.ok(minY < -3.2, `V2-06: Expected campus AI ghost to patrol B1 (-3.6m), minY=${minY.toFixed(2)}`);
   assert.equal(returnedTo1FAfterB1, true, 'V2-06: Campus AI ghost must climb smoothly back from B1 to 1F without stalling');
 });
+
+test('AC-40 & AC-41: Strict 4.0 m/s walk / 6.0 m/s sprint, 0 stamina drain on walk, exhaustion lock eliminates twitching', () => {
+  for (const mapId of ['classic_dorm', 'abandoned_campus'] as const) {
+    const engine = new GameEngine(
+      [
+        { id: 's1', nickname: '小赵', role: 'survivor' },
+        { id: 'g1', nickname: '主鬼', role: 'ghost' },
+      ],
+      'warden',
+      'standard',
+      777,
+      { onToast: () => {}, onJumpscare: () => {}, onGameOver: () => {} },
+      mapId,
+    );
+
+    const s1 = engine.players.get('s1')!;
+    const g1 = engine.players.get('g1')!;
+    // Open unobstructed lane on each map
+    if (mapId === 'abandoned_campus') {
+      s1.x = -12;
+      s1.y = 0;
+      s1.z = 26;
+      g1.x = -12;
+      g1.y = 0;
+      g1.z = 22;
+    } else {
+      s1.x = -10;
+      s1.y = 0;
+      s1.z = 0;
+      g1.x = -10;
+      g1.y = 3.6;
+      g1.z = 0;
+    }
+
+    // 1) Normal walk (sprint=false) along +X for 3.0s (60 ticks, exact AC-40 criterion)
+    const startX = s1.x;
+    engine.applyInput('s1', {
+      moveForward: 1,
+      moveRight: 0,
+      yaw: -Math.PI / 2,
+      pitch: 0,
+      sprint: false,
+      crouch: false,
+      interactHeld: false,
+    });
+    for (let i = 0; i < 60; i++) engine.step(0.05); // 3.0s
+    const walkSpeed = (s1.x - startX) / 3.0;
+    assert.ok(
+      Math.abs(walkSpeed - 4.0) < 0.05,
+      `AC-40 (${mapId}): Walk speed must be 4.0 m/s, got ${walkSpeed.toFixed(3)}`,
+    );
+    assert.equal(s1.stamina, 100, `AC-40 (${mapId}): Walking 3s must not drain stamina`);
+    assert.equal(s1.sprinting, false);
+
+    // 2) Sprint (sprint=true) for 1.0s
+    const sprintStartX = s1.x;
+    engine.applyInput('s1', {
+      moveForward: 1,
+      moveRight: 0,
+      yaw: -Math.PI / 2,
+      pitch: 0,
+      sprint: true,
+      crouch: false,
+      interactHeld: false,
+    });
+    for (let i = 0; i < 20; i++) engine.step(0.05); // 1.0s
+    const sprintSpeed = (s1.x - sprintStartX) / 1.0;
+    assert.ok(
+      Math.abs(sprintSpeed - 6.0) < 0.05,
+      `AC-40 (${mapId}): Sprint speed must be 6.0 m/s, got ${sprintSpeed.toFixed(3)}`,
+    );
+    assert.ok(
+      Math.abs(s1.stamina - 84) < 0.2,
+      `AC-40 (${mapId}): Sprinting 1s must drain 16 stamina (100->84), got ${s1.stamina}`,
+    );
+
+    // 3) Ghost base speed (4.75 m/s)
+    const gStartX = g1.x;
+    engine.applyInput('g1', {
+      moveForward: 1,
+      moveRight: 0,
+      yaw: -Math.PI / 2,
+      pitch: 0,
+      sprint: false,
+      crouch: false,
+      interactHeld: false,
+    });
+    for (let i = 0; i < 20; i++) engine.step(0.05); // 1.0s
+    const ghostSpeed = (g1.x - gStartX) / 1.0;
+    assert.ok(
+      Math.abs(ghostSpeed - 4.75) < 0.08,
+      `AC-40 (${mapId}): Ghost base speed must be 4.75 m/s, got ${ghostSpeed.toFixed(3)}`,
+    );
+  }
+
+  // AC-41: Exhaustion lock eliminates 0<->2 stamina twitching while holding sprint continuously
+  const exEngine = new GameEngine(
+    [
+      { id: 's1', nickname: '长跑王', role: 'survivor' },
+      { id: 'g1', nickname: '主鬼', role: 'ghost' },
+    ],
+    'warden',
+    'standard',
+    778,
+    { onToast: () => {}, onJumpscare: () => {}, onGameOver: () => {} },
+    'abandoned_campus',
+  );
+  const runner = exEngine.players.get('s1')!;
+  const ghost = exEngine.players.get('g1')!;
+  ghost.x = 50;
+  ghost.z = -35;
+  runner.x = -20;
+  runner.y = 0;
+  runner.z = 26;
+  runner.stamina = 4; // 0.25s left to exhaust (4 / 16 = 0.25s = 5 ticks)
+
+  exEngine.applyInput('s1', {
+    moveForward: 1,
+    moveRight: 0,
+    yaw: -Math.PI / 2,
+    pitch: 0,
+    sprint: true,
+    crouch: false,
+    interactHeld: false,
+  });
+
+  // Step 5 ticks -> stamina hits 0 and enters staminaExhausted=true
+  for (let i = 0; i < 5; i++) exEngine.step(0.05);
+  assert.equal(runner.stamina, 0);
+  assert.equal(runner.staminaExhausted, true, 'AC-41: Reaching 0 stamina must trigger exhaustion lock');
+
+  // Verify snapshot exposes staminaExhausted=true to self
+  const snapEx = exEngine.buildSnapshotForPlayer('s1');
+  assert.equal(snapEx.players.find((p) => p.id === 's1')?.staminaExhausted, true);
+
+  // Next 16 ticks (0.8s delay): stamina stays strictly 0, sprinting=false, speed strictly 4.0 m/s
+  const delayStartX = runner.x;
+  for (let i = 0; i < 16; i++) {
+    exEngine.step(0.05);
+    assert.equal(runner.stamina, 0, `AC-41: Stamina must stay 0 during 0.8s regen delay (tick ${i})`);
+    assert.equal(runner.sprinting, false, `AC-41: Must not twitch-sprint during regen delay (tick ${i})`);
+    assert.equal(runner.staminaExhausted, true);
+  }
+  const delayWalkSpeed = (runner.x - delayStartX) / 0.8;
+  assert.ok(
+    Math.abs(delayWalkSpeed - 4.0) < 0.05,
+    `AC-41: Speed while exhausted must drop to 4.0 m/s, got ${delayWalkSpeed.toFixed(3)}`,
+  );
+
+  // Next 27 ticks (1.35s * 18/s = 24.3 < 25): monotonic regeneration, NEVER re-triggers sprint
+  let prevStam = runner.stamina;
+  const regenStartX = runner.x;
+  for (let i = 0; i < 27; i++) {
+    exEngine.step(0.05);
+    assert.ok(runner.stamina > prevStam, `AC-41: Stamina must monotonically increase without twitching (${prevStam} -> ${runner.stamina})`);
+    assert.equal(runner.sprinting, false, 'AC-41: Must remain locked at walk speed until stamina reaches 25');
+    assert.equal(runner.staminaExhausted, true);
+    prevStam = runner.stamina;
+  }
+  const regenWalkSpeed = (runner.x - regenStartX) / (27 * 0.05);
+  assert.ok(
+    Math.abs(regenWalkSpeed - 4.0) < 0.05,
+    `AC-41: Speed during <25% recovery must remain 4.0 m/s, got ${regenWalkSpeed.toFixed(3)}`,
+  );
+
+  // 1 more tick reaches >= 25% -> exhaustion unlocks, subsequent tick resumes 6.0 m/s sprint
+  exEngine.step(0.05);
+  assert.equal(runner.staminaExhausted, false, 'AC-41: Reaching >=25 stamina must unlock exhaustion');
+  const resumeStartX = runner.x;
+  for (let i = 0; i < 10; i++) exEngine.step(0.05); // 0.5s
+  const resumeSpeed = (runner.x - resumeStartX) / 0.5;
+  assert.ok(
+    Math.abs(resumeSpeed - 6.0) < 0.05,
+    `AC-41: After unlock, sprint must resume at 6.0 m/s, got ${resumeSpeed.toFixed(3)}`,
+  );
+
+  // Energy drink clears exhaustion immediately
+  runner.stamina = 0;
+  runner.staminaExhausted = true;
+  runner.staminaRegenDelay = 0.8;
+  runner.inventory = ['energy_drink'];
+  assert.equal(exEngine.handleUseItem('s1', 0), true);
+  assert.equal(runner.stamina, 100);
+  assert.equal(runner.staminaExhausted, false);
+  assert.equal(runner.staminaRegenDelay, 0);
+
+  // V2.2-01 Anti-Regression: During POWER_OUT, blackoutActive is false by default and turns true when Warden uses Skill 1 (still hiding ghostType from survivors)
+  const snapBeforeBlackout = exEngine.buildSnapshotForPlayer('s1');
+  assert.equal(snapBeforeBlackout.phase, 'POWER_OUT');
+  assert.equal(snapBeforeBlackout.blackoutActive, false);
+  ghost.skill1Cd = 0;
+  assert.equal(exEngine.handleGhostSkill('g1', 1), true);
+  const snapAfterBlackout = exEngine.buildSnapshotForPlayer('s1');
+  assert.equal(snapAfterBlackout.blackoutActive, true, 'V2.2-01: Warden Skill 1 must set blackoutActive=true during POWER_OUT');
+  assert.equal(
+    snapAfterBlackout.players.find((p) => p.id === 'g1')?.ghostType,
+    undefined,
+    'V2.2-01 / WL-03: blackoutActive must never leak ghostType to survivors',
+  );
+
+  // V2.2-02 Anti-Regression: Campus AI Ghost has NO 1.12x hidden boost (speed <= 4.75 * 0.92 + 0.05 m/s)
+  const aiPaceEngine = new GameEngine(
+    [
+      { id: 's1', nickname: '测速员', role: 'survivor' },
+      { id: 'ai_g', nickname: '巡校鬼', role: 'ghost', isAi: true },
+    ],
+    'warden',
+    'standard',
+    779,
+    { onToast: () => {}, onJumpscare: () => {}, onGameOver: () => {} },
+    'abandoned_campus',
+  );
+  const aiS = aiPaceEngine.players.get('s1')!;
+  aiS.x = -54;
+  aiS.z = 16;
+  aiS.hidingSpotId = 'ch_d1_warden_w';
+  const aiG = aiPaceEngine.players.get('ai_g')!;
+  const ax0 = aiG.x;
+  const az0 = aiG.z;
+  for (let i = 0; i < 20; i++) aiPaceEngine.step(0.05); // 1.0s
+  const aiDist = Math.hypot(aiG.x - ax0, aiG.z - az0);
+  assert.ok(
+    aiDist <= 4.75 * 0.92 + 0.08 && aiDist >= 3.5,
+    `V2.2-02: Campus AI patrol speed must match unified 4.75*0.92=4.37 m/s (no 1.12x boost), got ${aiDist.toFixed(3)} m/s`,
+  );
+});

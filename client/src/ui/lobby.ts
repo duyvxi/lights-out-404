@@ -29,6 +29,7 @@ export interface LobbyCallbacks {
   onStartGame(): void;
   onUserGesture(): void;
   onRequestLandscapeFullscreen(): void;
+  onOpenSettings(): void;
 }
 
 export class LobbyUI {
@@ -112,10 +113,13 @@ export class LobbyUI {
       <div class="panel-card">
         <div class="lobby-header-row">
           <h1 class="game-title">熄灯 404</h1>
-          <button id="btn-lobby-landscape" class="btn secondary mobile-only-btn" type="button">切换全屏横屏</button>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button id="btn-lobby-settings" class="btn secondary" style="padding:6px 10px;font-size:12px" type="button">⚙ 键位/灵敏度设置</button>
+            <button id="btn-lobby-landscape" class="btn secondary mobile-only-btn" type="button">切换全屏横屏</button>
+          </div>
         </div>
         <p class="game-subtitle">
-          午夜封校 · 废弃老校区三层立体综合体（6.9 倍超大场景）+ 经典 404 宿舍楼 · 3D 复古 VHS 1vN 恐怖追杀<br/>
+          傍晚封校 · 废弃老校区三层立体综合体（6.9 倍超大场景）+ 经典 404 宿舍楼 · 3D 复古 VHS 1vN 恐怖追杀<br/>
           联机状态：${this.wsConnected ? `<span style="color:#9ee8a6">● ${esc(this.statusLabel || '已连接服务器')}</span>` : `<span style="color:#f5b942">● ${esc(this.statusLabel || '正在连接服务器...')}</span>`}
         </p>
 
@@ -190,6 +194,11 @@ export class LobbyUI {
       this.cb.onUserGesture();
       this.cb.onRequestLandscapeFullscreen();
     });
+
+    this.root.querySelector('#btn-lobby-settings')?.addEventListener('click', () => {
+      this.cb.onUserGesture();
+      this.cb.onOpenSettings();
+    });
   }
 
   private renderRoom(lobby: RoomLobbySnapshot): void {
@@ -205,6 +214,7 @@ export class LobbyUI {
             <div class="room-code-num">${esc(lobby.roomCode)}</div>
           </div>
           <div class="btn-row" style="margin-top:0">
+            <button id="btn-room-settings" class="btn secondary" type="button">⚙ 设置</button>
             <button id="btn-room-landscape" class="btn secondary mobile-only-btn" type="button">全屏横屏</button>
             <button id="btn-copy-link" class="btn secondary">复制直连网址</button>
             <button id="btn-leave" class="btn">退出房间</button>
@@ -306,6 +316,11 @@ export class LobbyUI {
     this.root.querySelector('#btn-room-landscape')?.addEventListener('click', () => {
       this.cb.onUserGesture();
       this.cb.onRequestLandscapeFullscreen();
+    });
+
+    this.root.querySelector('#btn-room-settings')?.addEventListener('click', () => {
+      this.cb.onUserGesture();
+      this.cb.onOpenSettings();
     });
 
     this.root.querySelector('#btn-start')?.addEventListener('click', () => {

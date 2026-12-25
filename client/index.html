@@ -35,6 +35,7 @@
           </div>
           <div id="phase-banner" class="phase-banner">阶段一：寻找保险丝并修复配电闸</div>
           <div class="vhs-right-group">
+            <button id="btn-open-settings" class="fullscreen-btn settings-top-btn" type="button">⚙ 设置</button>
             <button id="btn-fullscreen-landscape" class="fullscreen-btn hidden" type="button">全屏横屏</button>
             <div id="match-timer" class="match-timer">15:00</div>
           </div>
@@ -87,7 +88,7 @@
         <div id="hud-bottom">
           <div id="survivor-bars" class="status-bars">
             <div class="bar-row">
-              <span>体力</span>
+              <span id="stamina-label">体力</span>
               <div class="bar-track"><div id="stamina-fill" class="bar-fill stamina"></div></div>
             </div>
             <div class="bar-row">
@@ -114,23 +115,26 @@
           点击画面锁定视角 · WASD移动 · Shift疾跑 · C蹲伏 · E交互/躲藏 · F手电 · 1/2道具 · X急转180° · ESC解锁鼠标
         </div>
 
-        <!-- Touch Controls Overlay (Mobile / Coarse Pointer) -->
+        <!-- Touch Controls Overlay (Mobile / Coarse Pointer, freely customizable via Settings) -->
         <div id="touch-controls" class="hidden">
-          <div id="joystick-zone">
+          <div id="look-zone"></div>
+          <div id="joystick-zone" class="tc-draggable" data-control-id="joystick">
+            <div id="joystick-sprint-ring">
+              <span id="joystick-sprint-tag">疾跑</span>
+            </div>
             <div id="joystick-base">
               <div id="joystick-knob"></div>
             </div>
           </div>
-          <div id="look-zone"></div>
-          <div id="touch-actions">
-            <button id="tc-turn180" class="tc-btn warn">180°回头</button>
-            <button id="tc-interact" class="tc-btn primary">交互/躲藏</button>
-            <button id="tc-flashlight" class="tc-btn">手电</button>
-            <button id="tc-crouch" class="tc-btn">蹲伏</button>
-            <button id="tc-attack" class="tc-btn danger hidden">抓捕/破门</button>
-            <button id="tc-skill1" class="tc-btn accent hidden">技能1</button>
-            <button id="tc-skill2" class="tc-btn accent hidden">技能2</button>
-          </div>
+          <button id="tc-slot-0" class="tc-btn tc-draggable tc-slot" data-control-id="tc-slot-0" type="button">[1] 空</button>
+          <button id="tc-slot-1" class="tc-btn tc-draggable tc-slot" data-control-id="tc-slot-1" type="button">[2] 空</button>
+          <button id="tc-turn180" class="tc-btn tc-draggable warn" data-control-id="tc-turn180" type="button">180°回头</button>
+          <button id="tc-interact" class="tc-btn tc-draggable primary" data-control-id="tc-interact" type="button">交互/躲藏</button>
+          <button id="tc-flashlight" class="tc-btn tc-draggable" data-control-id="tc-flashlight" type="button">手电</button>
+          <button id="tc-crouch" class="tc-btn tc-draggable" data-control-id="tc-crouch" type="button">蹲伏</button>
+          <button id="tc-attack" class="tc-btn tc-draggable danger hidden" data-control-id="tc-attack" type="button">抓捕/破门</button>
+          <button id="tc-skill1" class="tc-btn tc-draggable accent hidden" data-control-id="tc-skill1" type="button">技能1</button>
+          <button id="tc-skill2" class="tc-btn tc-draggable accent hidden" data-control-id="tc-skill2" type="button">技能2</button>
         </div>
       </div>
 
@@ -139,6 +143,9 @@
 
       <!-- Summary Overlay -->
       <div id="summary-screen" class="hidden"></div>
+
+      <!-- Visual Touch Layout & Sensitivity Settings Overlay (AC-44) -->
+      <div id="settings-editor-overlay" class="hidden"></div>
     </div>
 
     <script type="module" src="/src/main.ts"></script>

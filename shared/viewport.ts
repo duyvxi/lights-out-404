@@ -23,7 +23,8 @@ export function computeLandscapeLayout(
 ): LandscapeLayout {
   const safeW = Math.max(1, Math.round(viewportWidth));
   const safeH = Math.max(1, Math.round(viewportHeight));
-  const isMobileLike = coarsePointer || hasTouch || Math.min(safeW, safeH) <= 600;
+  const isMobileLike =
+    coarsePointer || hasTouch || Math.min(safeW, safeH) <= 600 || (safeH > safeW && safeW <= 760);
   const rotated = enforceLandscape && isMobileLike && safeH > safeW;
 
   return {

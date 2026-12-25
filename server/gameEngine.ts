@@ -35,7 +35,9 @@ import {
   SPECTRAL_NODE_COOLDOWN,
   SPECTRAL_NODE_RANGE,
   STAMINA_DRAIN_PER_SEC,
+  STAMINA_EXHAUST_RECOVER_THRESHOLD,
   STAMINA_MAX,
+  STAMINA_REGEN_DELAY_SEC,
   STAMINA_REGEN_PER_SEC,
   SURVIVOR_CROUCH_SPEED,
   SURVIVOR_SPRINT_SPEED,
@@ -104,6 +106,8 @@ export interface InternalPlayer {
   sprinting: boolean;
   flashlightOn: boolean;
   stamina: number;
+  staminaExhausted: boolean;
+  staminaRegenDelay: number;
   battery: number;
   inventory: ItemType[];
   hasFuse: boolean;
@@ -404,6 +408,8 @@ export class GameEngine implements DoorStateLookup {
         sprinting: false,
         flashlightOn: !isGhost,
         stamina: STAMINA_MAX,
+        staminaExhausted: false,
+        staminaRegenDelay: 0,
         battery: BATTERY_MAX,
         inventory: [],
         hasFuse: false,
@@ -904,6 +910,8 @@ export class GameEngine implements DoorStateLookup {
       case 'energy_drink': {
         p.inventory.splice(slotIndex, 1);
         p.stamina = STAMINA_MAX;
+        p.staminaExhausted = false;
+        p.staminaRegenDelay = 0;
         p.speedBoostTimer = Math.max(p.speedBoostTimer, DRINK_BOOST_DURATION);
         p.speedBoostMult = Math.max(p.speedBoostMult, DRINK_BOOST_MULT);
         this.sendToastTo(p.id, '饮用功能饮料：体力全满，6 秒疾跑加速！', 'info');
@@ -1093,6 +1101,7 @@ export class GameEngine implements DoorStateLookup {
     victim.channelTargetId = null;
     victim.channelProgress = 0;
     victim.mapBoardTimer = 0;
+    victim.sprinting = false;
 
     if (!victim.hasBeenTrapped) {
       // Pick the NEAREST detention cell to the victim (1 cell on classic, 3 distributed cells on campus!)
@@ -1349,7 +1358,14 @@ export class GameEngine implements DoorStateLookup {
 
     if (p.status === 'escaped' || p.hidingSpotId) {
       p.sprinting = false;
-      p.stamina = Math.min(STAMINA_MAX, p.stamina + STAMINA_REGEN_PER_SEC * dt);
+      if (p.staminaRegenDelay > 0) {
+        p.staminaRegenDelay = Math.max(0, p.staminaRegenDelay - dt);
+      } else {
+        p.stamina = Math.min(STAMINA_MAX, p.stamina + STAMINA_REGEN_PER_SEC * dt);
+        if (p.staminaExhausted && p.stamina >= STAMINA_EXHAUST_RECOVER_THRESHOLD) {
+          p.staminaExhausted = false;
+        }
+      }
       return;
     }
 
@@ -1371,30 +1387,42 @@ export class GameEngine implements DoorStateLookup {
     const mag = Math.hypot(forward, right);
     const moving = mag > 0.05;
 
-    // Slight traversal pace boost on 6.8x outdoor campus so running between buildings feels crisp
-    const campusPaceMult = this.map.isOutdoorCampus ? 1.12 : 1.0;
-
+    // AC-40 / AC-41: Strict unified speeds (walk 4.0 m/s, sprint 6.0 m/s, crouch 2.2 m/s, ghost 4.75 m/s)
+    // and exhaustion hysteresis (0 -> locked until 25% after 0.8s delay) eliminating stamina twitching.
     let baseSpeed: number;
     if (p.role === 'ghost') {
       const def = GHOST_DEFS[p.ghostType];
-      baseSpeed = GHOST_BASE_SPEED * def.baseSpeedMult * campusPaceMult;
+      baseSpeed = GHOST_BASE_SPEED * def.baseSpeedMult;
       if (this.phase === 'FINAL_ESCAPE') baseSpeed *= GHOST_FINAL_RAGE_MULT;
       p.crouching = false;
       p.sprinting = false;
     } else if (p.status === 'minion') {
-      baseSpeed = MINION_BASE_SPEED * campusPaceMult;
+      baseSpeed = MINION_BASE_SPEED;
       p.crouching = false;
       p.sprinting = false;
     } else {
       p.crouching = p.input.crouch;
-      const wantsSprint = p.input.sprint && moving && !p.crouching && p.stamina > 2;
-      p.sprinting = wantsSprint;
-      if (wantsSprint) {
-        baseSpeed = SURVIVOR_SPRINT_SPEED * campusPaceMult;
-        p.stamina = Math.max(0, p.stamina - STAMINA_DRAIN_PER_SEC * (this.map.isOutdoorCampus ? 0.85 : 1) * dt);
+      const canSprint = !p.staminaExhausted && p.input.sprint && moving && !p.crouching && p.stamina > 0;
+      p.sprinting = canSprint;
+      if (canSprint) {
+        baseSpeed = SURVIVOR_SPRINT_SPEED;
+        p.stamina = Math.max(0, p.stamina - STAMINA_DRAIN_PER_SEC * dt);
+        p.staminaRegenDelay = STAMINA_REGEN_DELAY_SEC;
+        if (p.stamina <= 1e-4) {
+          p.stamina = 0;
+          p.staminaExhausted = true;
+        }
       } else {
-        baseSpeed = (p.crouching ? SURVIVOR_CROUCH_SPEED : SURVIVOR_WALK_SPEED) * campusPaceMult;
-        p.stamina = Math.min(STAMINA_MAX, p.stamina + STAMINA_REGEN_PER_SEC * (this.map.isOutdoorCampus ? 1.2 : 1) * dt);
+        baseSpeed = p.crouching ? SURVIVOR_CROUCH_SPEED : SURVIVOR_WALK_SPEED;
+        if (p.staminaRegenDelay > 1e-6) {
+          p.staminaRegenDelay = Math.max(0, p.staminaRegenDelay - dt);
+          if (p.staminaRegenDelay <= 1e-6) p.staminaRegenDelay = 0;
+        } else {
+          p.stamina = Math.min(STAMINA_MAX, p.stamina + STAMINA_REGEN_PER_SEC * dt);
+          if (p.staminaExhausted && p.stamina >= STAMINA_EXHAUST_RECOVER_THRESHOLD - 1e-4) {
+            p.staminaExhausted = false;
+          }
+        }
       }
     }
 
@@ -1657,8 +1685,8 @@ export class GameEngine implements DoorStateLookup {
       }
     }
 
-    const effectiveLightsOn =
-      this.lightsOn && this.wardenBlackoutSec <= 0 && this.activeHorrorEvent?.type !== 'BLACKOUT';
+    const blackoutActive = this.wardenBlackoutSec > 0 || this.activeHorrorEvent?.type === 'BLACKOUT';
+    const effectiveLightsOn = this.lightsOn && !blackoutActive;
 
     const playersSnapshot: PublicPlayerSnapshot[] = [...this.players.values()].map((p) => {
       const isSelf = p.id === receiverId;
@@ -1688,6 +1716,7 @@ export class GameEngine implements DoorStateLookup {
       };
       if (isSelf) {
         snap.stamina = Number(p.stamina.toFixed(1));
+        snap.staminaExhausted = p.staminaExhausted;
         snap.battery = Number(p.battery.toFixed(1));
         snap.inventory = [...p.inventory];
         snap.interactProgress = Number(p.channelProgress.toFixed(2));
@@ -1721,6 +1750,7 @@ export class GameEngine implements DoorStateLookup {
       hasGatePassword: this.hasGatePassword,
       clueHint: this.clueHint,
       lightsOn: effectiveLightsOn,
+      blackoutActive,
       hostId: this.hostId,
       activeHorrorEvent: this.activeHorrorEvent ? { ...this.activeHorrorEvent } : null,
       players: playersSnapshot,

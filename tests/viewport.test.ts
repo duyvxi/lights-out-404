@@ -1,5 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {
+  DEFAULT_TOUCH_SETTINGS,
+  TOUCH_CONTROL_METAS,
+  clampTouchSettings,
+  evaluateJoystickInput,
+} from '../shared/touchLayout.js';
 import { computeLandscapeLayout, mapTouchDeltaToViewport } from '../shared/viewport.js';
 
 test('AC-35 / AC-36: computeLandscapeLayout enforces landscape on portrait mobile in match/summary only', () => {
@@ -71,4 +77,54 @@ test('AC-36: mapTouchDeltaToViewport accurately inverts 90deg clockwise CSS rota
   assert.equal(diag.dx, 8);
   assert.equal(diag.dy, -6);
   assert.equal(Math.hypot(diag.dx, diag.dy), Math.hypot(6, 8));
+});
+
+test('AC-42: Joystick 1.2R sprint threshold & custom touch layout bounds + default zero overlap', () => {
+  const R = 46; // 92px wheel -> radius 46px
+  for (const ratio of [0.5, 1.0, 1.19, 1.2]) {
+    const r = evaluateJoystickInput(0, -R * ratio, R, 1.2);
+    assert.equal(r.sprint, false, `dist=${ratio}R must NOT trigger sprint`);
+  }
+  for (const ratio of [1.21, 1.5]) {
+    const r = evaluateJoystickInput(0, -R * ratio, R, 1.2);
+    assert.equal(r.sprint, true, `dist=${ratio}R MUST trigger sprint`);
+    assert.ok(Math.abs(r.knobY) <= R * 1.35 + 0.01, 'Visual knob offset must cap at 1.35R');
+  }
+
+  // Clamping out-of-range settings
+  const clamped = clampTouchSettings({
+    lookSensitivity: 9.9,
+    controls: {
+      joystick: { xPct: -50, yPct: 200, scale: 5, opacity: 0.05 },
+    },
+  });
+  assert.equal(clamped.lookSensitivity, 2.0);
+  assert.equal(clamped.controls.joystick.xPct, 6);
+  assert.equal(clamped.controls.joystick.yPct, 92);
+  assert.equal(clamped.controls.joystick.scale, 1.6);
+  assert.equal(clamped.controls.joystick.opacity, 0.35);
+
+  // Verify default layout on 844x390 landscape has zero pairwise overlap within each role
+  const W = 844;
+  const H = 390;
+  for (const role of ['survivor', 'ghost'] as const) {
+    const metas = TOUCH_CONTROL_METAS.filter((m) => m.roleScope === 'both' || m.roleScope === role);
+    const rects = metas.map((m) => {
+      const cfg = DEFAULT_TOUCH_SETTINGS.controls[m.id];
+      const cx = (cfg.xPct / 100) * W;
+      const cy = (cfg.yPct / 100) * H;
+      const hw = (m.baseWidth * cfg.scale) / 2;
+      const hh = (m.baseHeight * cfg.scale) / 2;
+      return { id: m.id, left: cx - hw, right: cx + hw, top: cy - hh, bottom: cy + hh };
+    });
+    for (let i = 0; i < rects.length; i++) {
+      const a = rects[i];
+      assert.ok(a.left >= 0 && a.right <= W && a.top >= 0 && a.bottom <= H, `${role}:${a.id} must stay inside 844x390`);
+      for (let j = i + 1; j < rects.length; j++) {
+        const b = rects[j];
+        const overlap = a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+        assert.equal(overlap, false, `${role}: default controls ${a.id} and ${b.id} must not overlap`);
+      }
+    }
+  }
 });

@@ -40,29 +40,36 @@ export class DormSceneRenderer {
   private spectralNodeRings: THREE.Mesh[] = [];
   private exitShutterMeshes: ExitGateMeshEntry[] = [];
   private fog: THREE.FogExp2;
+  private hemiLight: THREE.HemisphereLight;
+  private duskSunLight: THREE.DirectionalLight;
   private pixelScale = 0.62; // WL-01: intentional retro VHS resolution scaling
 
   constructor(canvas: HTMLCanvasElement, initialMapId: MapId = DEFAULT_MAP_ID) {
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x03050a);
-    this.fog = new THREE.FogExp2(0x03050a, 0.13);
+    this.scene.background = new THREE.Color(0x6e5662);
+    this.fog = new THREE.FogExp2(0x6e5662, 0.015);
     this.scene.fog = this.fog;
 
-    this.camera = new THREE.PerspectiveCamera(74, window.innerWidth / window.innerHeight, 0.1, 82);
+    this.camera = new THREE.PerspectiveCamera(74, window.innerWidth / window.innerHeight, 0.1, 140);
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
     this.resize();
 
-    const hemi = new THREE.HemisphereLight(0x202d38, 0x060709, 0.28);
-    this.scene.add(hemi);
+    // AC-43: Bright, clear dusk lighting (warm sunset sky + soft directional sun)
+    this.hemiLight = new THREE.HemisphereLight(0xffe3c4, 0x6c6578, 1.55);
+    this.scene.add(this.hemiLight);
 
-    this.playerFlashlight = new THREE.SpotLight(0xfff2d2, 9.8, 26, Math.PI / 5.0, 0.48, 1.2);
+    this.duskSunLight = new THREE.DirectionalLight(0xffbe86, 1.35);
+    this.duskSunLight.position.set(-45, 36, 42);
+    this.scene.add(this.duskSunLight);
+
+    this.playerFlashlight = new THREE.SpotLight(0xfff4dc, 10.5, 32, Math.PI / 4.6, 0.45, 1.0);
     this.playerFlashlight.position.set(0.14, -0.1, 0);
     const target = new THREE.Object3D();
     target.position.set(0, -0.05, -8);
     this.camera.add(this.playerFlashlight, target);
     this.playerFlashlight.target = target;
 
-    this.playerAmbient = new THREE.PointLight(0x4b5c58, 0.55, 5.2);
+    this.playerAmbient = new THREE.PointLight(0xfff1dc, 1.45, 18);
     this.camera.add(this.playerAmbient);
     this.scene.add(this.camera);
 
@@ -112,7 +119,7 @@ export class DormSceneRenderer {
     for (const v of this.characterMeshes.values()) this.scene.remove(v.group);
     this.characterMeshes.clear();
 
-    const bgHex = this.currentMap.isOutdoorCampus ? 0x050912 : 0x030405;
+    const bgHex = this.currentMap.isOutdoorCampus ? 0x6e5662 : 0x3e3a46;
     this.scene.background = new THREE.Color(bgHex);
     this.fog.color.setHex(bgHex);
 
@@ -458,6 +465,24 @@ export class DormSceneRenderer {
       this.loadMap(state.mapId);
     }
 
+    const isBlackout =
+      Boolean(state.blackoutActive) ||
+      state.activeHorrorEvent?.type === 'BLACKOUT' ||
+      (!state.lightsOn && state.phase !== 'POWER_OUT');
+    const isFlicker = state.activeHorrorEvent?.type === 'FLICKER';
+    const isFinalRed = state.phase === 'FINAL_ESCAPE';
+
+    // AC-43: Bright clear dusk by default; readable deep-dusk floor during blackout / warden skill
+    const normalBg = this.currentMap.isOutdoorCampus ? 0x6e5662 : 0x3e3a46;
+    const blackoutBg = 0x242838;
+    const activeBg = isBlackout ? blackoutBg : normalBg;
+    if (this.scene.background instanceof THREE.Color) {
+      this.scene.background.setHex(activeBg);
+    }
+    this.fog.color.setHex(activeBg);
+    this.hemiLight.intensity = isBlackout ? 0.68 : this.currentMap.isOutdoorCampus ? 1.55 : 1.45;
+    this.duskSunLight.intensity = isBlackout ? 0.35 : this.currentMap.isOutdoorCampus ? 1.35 : 0.95;
+
     const me = state.players.find((p) => p.id === selfId);
     if (me) {
       const eyeH = me.hidingSpotId ? 1.05 : me.crouching ? 0.95 : 1.55;
@@ -467,29 +492,30 @@ export class DormSceneRenderer {
       this.camera.rotation.y = camYaw;
       this.camera.rotation.x = camPitch;
 
-      const outdoorFactor = this.currentMap.isOutdoorCampus ? 0.72 : 1.0;
+      const baseFog = this.currentMap.isOutdoorCampus ? 0.013 : 0.022;
+      const blackoutFog = this.currentMap.isOutdoorCampus ? 0.028 : 0.036;
 
       if (me.role === 'ghost' && me.ghostType === 'blind') {
-        this.fog.density = 0.31;
-        this.playerFlashlight.intensity = 1.8;
-        this.playerAmbient.intensity = 0.35;
+        this.fog.density = 0.14;
+        this.playerFlashlight.intensity = 2.6;
+        this.playerAmbient.intensity = 0.85;
       } else if (me.role === 'ghost' || me.status === 'minion') {
-        this.fog.density = 0.075 * outdoorFactor;
-        this.playerFlashlight.intensity = 3.6;
-        this.playerFlashlight.color.setHex(me.status === 'minion' ? 0xff7070 : 0xff3b3b);
-        this.playerAmbient.intensity = 1.15;
+        this.fog.density = isBlackout ? blackoutFog * 0.85 : baseFog;
+        this.playerFlashlight.intensity = 4.2;
+        this.playerFlashlight.color.setHex(me.status === 'minion' ? 0xff8a8a : 0xff5a5a);
+        this.playerAmbient.intensity = 1.5;
       } else {
-        this.fog.density = (state.lightsOn ? 0.088 : 0.138) * outdoorFactor;
-        this.playerFlashlight.color.setHex(0xfff2d2);
-        const lowBattFlicker = (me.battery ?? 100) < 15 && Math.sin(timeSec * 32) > 0.3 ? 0.25 : 1.0;
+        this.fog.density = isBlackout ? blackoutFog : baseFog;
+        this.playerFlashlight.color.setHex(0xfff4dc);
+        const lowBattFlicker = (me.battery ?? 100) < 15 && Math.sin(timeSec * 32) > 0.3 ? 0.35 : 1.0;
         const eventSputter =
-          state.activeHorrorEvent?.type === 'FLICKER' && Math.sin(timeSec * 38) > 0.45
-            ? 0.2
-            : state.activeHorrorEvent?.type === 'BLACKOUT' && Math.sin(timeSec * 19) > 0.72
-              ? 0.35
+          isFlicker && Math.sin(timeSec * 38) > 0.45
+            ? 0.45
+            : isBlackout && Math.sin(timeSec * 19) > 0.72
+              ? 0.55
               : 1.0;
-        this.playerFlashlight.intensity = me.flashlightOn ? 9.8 * lowBattFlicker * eventSputter : 0;
-        this.playerAmbient.intensity = me.flashlightOn ? 0.48 : 0.22;
+        this.playerFlashlight.intensity = me.flashlightOn ? 10.5 * lowBattFlicker * eventSputter : 0;
+        this.playerAmbient.intensity = isBlackout ? (me.flashlightOn ? 1.05 : 0.88) : me.flashlightOn ? 1.55 : 1.38;
       }
     }
 
@@ -547,38 +573,40 @@ export class DormSceneRenderer {
     }
 
     // Update Signal Tower Beacons, Streetlamps & Corridor Lights
-    const isFlicker = state.activeHorrorEvent?.type === 'FLICKER';
-    const isBlackout = state.activeHorrorEvent?.type === 'BLACKOUT';
-    const isFinalRed = state.phase === 'FINAL_ESCAPE';
-
     for (const b of this.beaconLights) {
-      b.intensity = 2.5 + Math.sin(timeSec * 4.5) * 2.0;
+      b.intensity = 2.6 + Math.sin(timeSec * 4.5) * 1.8;
     }
 
     for (let i = 0; i < this.streetLights.length; i++) {
       const l = this.streetLights[i];
       if (isFinalRed) {
-        l.color.setHex(0xff1e2d);
-        l.intensity = Math.sin(timeSec * 10 + i) > 0 ? 2.6 : 0.3;
+        l.color.setHex(0xff3344);
+        l.intensity = Math.sin(timeSec * 10 + i) > 0 ? 2.6 : 0.7;
       } else if (isBlackout) {
-        l.intensity = 0.08;
+        l.color.setHex(0x8899bb);
+        l.intensity = 0.55;
       } else {
-        l.color.setHex(0xaad4ff);
-        const sputter = isFlicker ? (Math.sin(timeSec * 28 + i * 5) > 0.35 ? 1.5 : 0.1) : 1.0;
-        l.intensity = (state.lightsOn ? 1.85 : 0.95) * sputter;
+        l.color.setHex(0xffd296);
+        const sputter = isFlicker ? (Math.sin(timeSec * 28 + i * 5) > 0.35 ? 1.9 : 0.65) : 1.0;
+        l.intensity = (state.lightsOn ? 2.2 : 1.7) * sputter;
       }
     }
 
     for (let i = 0; i < this.corridorLights.length; i++) {
       const l = this.corridorLights[i];
       if (isFinalRed) {
-        l.color.setHex(0xff1e2d);
-        l.intensity = Math.sin(timeSec * 10 + i) > 0 ? 2.4 : 0.25;
+        l.color.setHex(0xff3344);
+        l.intensity = Math.sin(timeSec * 10 + i) > 0 ? 2.4 : 0.65;
+      } else if (isBlackout) {
+        l.color.setHex(0x8a95b5);
+        l.intensity = 0.5;
       } else if (state.lightsOn) {
-        l.color.setHex(0xffe0a6);
-        l.intensity = isFlicker ? (Math.sin(timeSec * 29 + i * 3) > 0.2 ? 1.4 : 0.05) : 1.25;
+        l.color.setHex(0xffe6b8);
+        l.intensity = isFlicker ? (Math.sin(timeSec * 29 + i * 3) > 0.2 ? 1.9 : 0.7) : 1.9;
       } else {
-        l.intensity = 0;
+        // Dusk natural light bleed inside hallways even before power is restored
+        l.color.setHex(0xffe0ba);
+        l.intensity = 1.15;
       }
     }
 

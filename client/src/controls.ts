@@ -1,3 +1,5 @@
+import { JOYSTICK_SPRINT_RADIUS_RATIO } from '../../shared/constants.js';
+import { evaluateJoystickInput } from '../../shared/touchLayout.js';
 import { mapTouchDeltaToViewport } from '../../shared/viewport.js';
 
 export interface ControlCallbacks {
@@ -36,9 +38,11 @@ export class CrossPlatformControls {
   private isGhostOrMinion = false;
   private active = false;
   private viewportRotated = false;
+  private lookSensitivity = 1.0;
 
   private callbacks: ControlCallbacks;
   private canvas: HTMLCanvasElement;
+  private viewportEl: HTMLElement;
   private touchRoot: HTMLElement;
   private joyZone: HTMLElement;
   private joyBase: HTMLElement;
@@ -48,6 +52,7 @@ export class CrossPlatformControls {
   constructor(canvas: HTMLCanvasElement, callbacks: ControlCallbacks) {
     this.canvas = canvas;
     this.callbacks = callbacks;
+    this.viewportEl = document.getElementById('game-viewport')!;
     this.touchRoot = document.getElementById('touch-controls')!;
     this.joyZone = document.getElementById('joystick-zone')!;
     this.joyBase = document.getElementById('joystick-base')!;
@@ -77,10 +82,18 @@ export class CrossPlatformControls {
     this.detectTouchMode();
   }
 
+  setLookSensitivity(mult: number): void {
+    if (Number.isFinite(mult)) {
+      this.lookSensitivity = Math.max(0.5, Math.min(2.0, mult));
+    }
+  }
+
   setRoleMode(isGhost: boolean, isMinion: boolean): void {
     this.isGhostOrMinion = isGhost || isMinion;
     document.getElementById('tc-flashlight')?.classList.toggle('hidden', this.isGhostOrMinion);
     document.getElementById('tc-crouch')?.classList.toggle('hidden', this.isGhostOrMinion);
+    document.getElementById('tc-slot-0')?.classList.toggle('hidden', this.isGhostOrMinion);
+    document.getElementById('tc-slot-1')?.classList.toggle('hidden', this.isGhostOrMinion);
     document.getElementById('tc-attack')?.classList.toggle('hidden', !this.isGhostOrMinion);
     document.getElementById('tc-skill1')?.classList.toggle('hidden', !isGhost);
     document.getElementById('tc-skill2')?.classList.toggle('hidden', !isGhost);
@@ -131,7 +144,9 @@ export class CrossPlatformControls {
   }
 
   private updateTouchVisibility(): void {
-    this.touchRoot.classList.toggle('hidden', !(this.active && this.isTouchMode));
+    const showTouch = this.active && this.isTouchMode;
+    this.touchRoot.classList.toggle('hidden', !showTouch);
+    this.viewportEl.classList.toggle('touch-active', showTouch);
   }
 
   private bindKeyboardAndMouse(): void {
@@ -177,8 +192,8 @@ export class CrossPlatformControls {
     window.addEventListener('mousemove', (e) => {
       if (!this.active) return;
       if (document.pointerLockElement === this.canvas) {
-        this.yaw -= e.movementX * 0.0024;
-        this.pitch = Math.max(-1.35, Math.min(1.35, this.pitch - e.movementY * 0.0022));
+        this.yaw -= e.movementX * 0.0024 * this.lookSensitivity;
+        this.pitch = Math.max(-1.35, Math.min(1.35, this.pitch - e.movementY * 0.0022 * this.lookSensitivity));
       }
     });
   }
@@ -220,6 +235,7 @@ export class CrossPlatformControls {
           this.joyY = 0;
           this.joySprint = false;
           this.joyKnob.style.transform = 'translate(0px, 0px)';
+          this.joyZone.classList.remove('sprinting');
           break;
         }
       }
@@ -253,8 +269,8 @@ export class CrossPlatformControls {
             this.lastLookX = t.clientX;
             this.lastLookY = t.clientY;
             const mapped = mapTouchDeltaToViewport(rawDx, rawDy, this.viewportRotated);
-            this.yaw -= mapped.dx * 0.0062;
-            this.pitch = Math.max(-1.25, Math.min(1.25, this.pitch - mapped.dy * 0.0045));
+            this.yaw -= mapped.dx * 0.0062 * this.lookSensitivity;
+            this.pitch = Math.max(-1.25, Math.min(1.25, this.pitch - mapped.dy * 0.0045 * this.lookSensitivity));
             break;
           }
         }
@@ -284,6 +300,8 @@ export class CrossPlatformControls {
       });
     };
 
+    bindBtn('tc-slot-0', () => this.callbacks.onUseItem(0));
+    bindBtn('tc-slot-1', () => this.callbacks.onUseItem(1));
     bindBtn('tc-turn180', () => this.triggerQuickTurn180());
     bindBtn('tc-interact', () => this.callbacks.onInteractPress());
     bindBtn('tc-flashlight', () => this.callbacks.onToggleFlashlight());
@@ -300,17 +318,19 @@ export class CrossPlatformControls {
     const rect = this.joyBase.getBoundingClientRect();
     const cx = rect.left + rect.width / 2;
     const cy = rect.top + rect.height / 2;
-    const maxR = Math.min(rect.width, rect.height) * 0.42;
+    // Scale-aware visual wheel radius R; walk <= 1.2R, sprint > 1.2R (AC-42)
+    const baseRadius = Math.min(rect.width, rect.height) / 2;
     const mapped = mapTouchDeltaToViewport(clientX - cx, clientY - cy, this.viewportRotated);
-    const dist = Math.hypot(mapped.dx, mapped.dy);
-    const clamped = Math.min(dist, maxR);
-    const nx = dist > 0.001 ? mapped.dx / dist : 0;
-    const ny = dist > 0.001 ? mapped.dy / dist : 0;
-    const px = nx * clamped;
-    const py = ny * clamped;
-    this.joyKnob.style.transform = `translate(${px.toFixed(1)}px, ${py.toFixed(1)}px)`;
-    this.joyX = px / maxR;
-    this.joyY = py / maxR;
-    this.joySprint = clamped >= maxR * 0.82;
+    const res = evaluateJoystickInput(mapped.dx, mapped.dy, baseRadius, JOYSTICK_SPRINT_RADIUS_RATIO);
+    // Convert screen-pixel visual offset back to unscaled local knob coordinates inside joyBase
+    const localScale = this.joyBase.offsetWidth > 0 ? Math.min(rect.width, rect.height) / this.joyBase.offsetWidth : 1;
+    const safeScale = localScale > 0.1 ? localScale : 1;
+    const localKnobX = res.knobX / safeScale;
+    const localKnobY = res.knobY / safeScale;
+    this.joyKnob.style.transform = `translate(${localKnobX.toFixed(1)}px, ${localKnobY.toFixed(1)}px)`;
+    this.joyX = res.joyX;
+    this.joyY = res.joyY;
+    this.joySprint = res.sprint;
+    this.joyZone.classList.toggle('sprinting', res.sprint);
   }
 }

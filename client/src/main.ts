@@ -8,6 +8,7 @@ import { DormSceneRenderer } from './sceneBuilder.js';
 import { HudUI } from './ui/hud.js';
 import { LobbyUI } from './ui/lobby.js';
 import { MapBoardUI } from './ui/mapBoard.js';
+import { TouchSettingsEditor } from './ui/settingsEditor.js';
 import { SummaryUI } from './ui/summary.js';
 import { VhsOverlayController } from './vhsOverlay.js';
 
@@ -16,6 +17,7 @@ class LightsOut404App {
   private canvasEl = document.getElementById('three-canvas') as HTMLCanvasElement;
   private lobbyEl = document.getElementById('lobby-screen')!;
   private summaryEl = document.getElementById('summary-screen')!;
+  private settingsOverlayEl = document.getElementById('settings-editor-overlay')!;
 
   private network: GameNetworkClient;
   private audio = new HorrorAudioEngine();
@@ -23,6 +25,7 @@ class LightsOut404App {
   private sceneRenderer: DormSceneRenderer | null = null;
   private controls: CrossPlatformControls;
   private landscape: LandscapeManager;
+  private settingsEditor: TouchSettingsEditor;
   private lobbyUI: LobbyUI;
   private hudUI: HudUI;
   private mapBoardUI = new MapBoardUI();
@@ -54,11 +57,41 @@ class LightsOut404App {
       onUserGesture: () => this.audio.unlock(),
     });
 
-    this.landscape = new LandscapeManager(this.viewportEl, this.summaryEl, (layout) => {
-      this.controls.setViewportRotated(layout.rotated);
-      if (this.sceneRenderer) {
-        this.sceneRenderer.resize(layout.logicalWidth, layout.logicalHeight);
-      }
+    this.landscape = new LandscapeManager(
+      this.viewportEl,
+      this.summaryEl,
+      (layout) => {
+        this.controls.setViewportRotated(layout.rotated);
+        if (this.sceneRenderer) {
+          this.sceneRenderer.resize(layout.logicalWidth, layout.logicalHeight);
+        }
+      },
+      this.settingsOverlayEl,
+    );
+
+    this.settingsEditor = new TouchSettingsEditor(this.settingsOverlayEl, {
+      isViewportRotated: () => this.landscape.layout.rotated,
+      onApply: (cfg) => {
+        this.controls.setLookSensitivity(cfg.lookSensitivity);
+      },
+      onVisibilityChange: (open) => {
+        this.landscape.setSettingsOpen(open);
+        if (open && document.pointerLockElement === this.canvasEl) {
+          try {
+            Promise.resolve(document.exitPointerLock?.()).catch(() => {});
+          } catch {
+            // ignore
+          }
+        }
+      },
+    });
+
+    document.getElementById('btn-open-settings')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.audio.unlock();
+      const me = this.latestState?.players.find((p) => p.id === this.myPlayerId);
+      const rolePreview = me && (me.role === 'ghost' || me.status === 'minion') ? 'ghost' : 'survivor';
+      this.settingsEditor.show(rolePreview);
     });
 
     this.lobbyUI = new LobbyUI(this.lobbyEl, {
@@ -78,6 +111,7 @@ class LightsOut404App {
       onStartGame: () => this.network.send({ type: 'START_GAME' }),
       onUserGesture: () => this.audio.unlock(),
       onRequestLandscapeFullscreen: () => this.landscape.requestNativeLandscapeFullscreen(),
+      onOpenSettings: () => this.settingsEditor.show('survivor'),
     });
 
     this.hudUI = new HudUI({
@@ -142,6 +176,7 @@ class LightsOut404App {
         renderer.resize(logicalWidth, logicalHeight);
         this.controls.setViewportRotated(rotated);
         this.controls.setActive(true);
+        this.settingsEditor.applyToLiveDom();
         this.audio.unlock();
         break;
       }

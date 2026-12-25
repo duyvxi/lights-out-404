@@ -63,6 +63,7 @@ export interface PublicPlayerSnapshot {
   markedForGhostTimer: number;
   // Private self fields populated only for the receiving player
   stamina?: number;
+  staminaExhausted?: boolean;
   battery?: number;
   inventory?: ItemType[];
   interactProgress?: number;
@@ -134,6 +135,7 @@ export interface GameStateSnapshot {
   hasGatePassword: boolean;
   clueHint: string | null;
   lightsOn: boolean;
+  blackoutActive: boolean;
   hostId: string;
   activeHorrorEvent: ActiveHorrorEvent | null;
   players: PublicPlayerSnapshot[];
