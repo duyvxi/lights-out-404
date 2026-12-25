@@ -7,6 +7,10 @@
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
     <meta name="theme-color" content="#050708" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <link rel="manifest" href="./manifest.webmanifest" />
     <title>熄灯 404 — 宿舍多人恐怖追杀</title>
     <link rel="stylesheet" href="/src/styles.css" />
   </head>
@@ -30,8 +34,14 @@
             <span id="vhs-timestamp">REC 2004-11-04 02:14:00 · CAM-04</span>
           </div>
           <div id="phase-banner" class="phase-banner">阶段一：寻找保险丝并修复配电闸</div>
-          <div id="match-timer" class="match-timer">15:00</div>
+          <div class="vhs-right-group">
+            <button id="btn-fullscreen-landscape" class="fullscreen-btn hidden" type="button">全屏横屏</button>
+            <div id="match-timer" class="match-timer">15:00</div>
+          </div>
         </div>
+
+        <!-- Non-blocking hint when CSS force-landscape activates on locked portrait phones -->
+        <div id="landscape-hint-toast" class="hidden">已自动切换横屏模式 · 请横向握持手机</div>
 
         <!-- Objective & Room Tag -->
         <div id="objective-box">

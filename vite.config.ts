@@ -4,7 +4,7 @@ import path from 'node:path';
 export default defineConfig({
   base: './',
   root: path.resolve(__dirname, 'client'),
-  publicDir: false,
+  publicDir: path.resolve(__dirname, 'client/public'),
   build: {
     outDir: path.resolve(__dirname, 'dist/client'),
     emptyOutDir: true,

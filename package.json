@@ -12,7 +12,7 @@
     "build:server": "tsc -p tsconfig.server.json",
     "build": "npm run build:client && npm run build:server",
     "start": "node dist/server/index.js",
-    "test:unit": "tsc -p tsconfig.server.json && node --test dist/tests/mapAndPhysics.test.js dist/tests/gameEngine.test.js",
+    "test:unit": "tsc -p tsconfig.server.json && node --test dist/tests/mapAndPhysics.test.js dist/tests/gameEngine.test.js dist/tests/viewport.test.js",
     "test:e2e": "node tests/e2e.smoke.mjs",
     "test": "npm run build && npm run test:unit && npm run test:e2e"
   },

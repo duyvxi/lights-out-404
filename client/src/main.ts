@@ -2,6 +2,7 @@ import { DEFAULT_MAP_ID, type MapId } from '../../shared/constants.js';
 import type { GameStateSnapshot, RoomLobbySnapshot, S2CMessage } from '../../shared/protocol.js';
 import { HorrorAudioEngine } from './audioEngine.js';
 import { CrossPlatformControls } from './controls.js';
+import { LandscapeManager } from './landscapeManager.js';
 import { GameNetworkClient } from './network.js';
 import { DormSceneRenderer } from './sceneBuilder.js';
 import { HudUI } from './ui/hud.js';
@@ -21,6 +22,7 @@ class LightsOut404App {
   private vhs = new VhsOverlayController();
   private sceneRenderer: DormSceneRenderer | null = null;
   private controls: CrossPlatformControls;
+  private landscape: LandscapeManager;
   private lobbyUI: LobbyUI;
   private hudUI: HudUI;
   private mapBoardUI = new MapBoardUI();
@@ -52,6 +54,13 @@ class LightsOut404App {
       onUserGesture: () => this.audio.unlock(),
     });
 
+    this.landscape = new LandscapeManager(this.viewportEl, this.summaryEl, (layout) => {
+      this.controls.setViewportRotated(layout.rotated);
+      if (this.sceneRenderer) {
+        this.sceneRenderer.resize(layout.logicalWidth, layout.logicalHeight);
+      }
+    });
+
     this.lobbyUI = new LobbyUI(this.lobbyEl, {
       onCreateRoom: (nickname) => this.network.send({ type: 'CREATE_ROOM', nickname }),
       onJoinRoom: (roomCode, nickname, reconnectToken) =>
@@ -68,6 +77,7 @@ class LightsOut404App {
       onSelectGhost: (ghostType) => this.network.send({ type: 'SELECT_GHOST', ghostType }),
       onStartGame: () => this.network.send({ type: 'START_GAME' }),
       onUserGesture: () => this.audio.unlock(),
+      onRequestLandscapeFullscreen: () => this.landscape.requestNativeLandscapeFullscreen(),
     });
 
     this.hudUI = new HudUI({
@@ -107,6 +117,7 @@ class LightsOut404App {
         this.latestState = null;
         this.vhs.clearScare();
         this.controls.setActive(false);
+        this.landscape.setEnforceLandscape(false);
         this.viewportEl.classList.add('hidden');
         this.summaryUI.hide();
         this.lobbyUI.setLobbyState(msg.lobby);
@@ -124,9 +135,12 @@ class LightsOut404App {
         this.lobbyUI.hide();
         this.summaryUI.hide();
         this.viewportEl.classList.remove('hidden');
+        this.landscape.setEnforceLandscape(true);
         const renderer = this.ensureRenderer();
         renderer.loadMap(this.currentMapId);
-        renderer.resize();
+        const { logicalWidth, logicalHeight, rotated } = this.landscape.layout;
+        renderer.resize(logicalWidth, logicalHeight);
+        this.controls.setViewportRotated(rotated);
         this.controls.setActive(true);
         this.audio.unlock();
         break;
@@ -168,6 +182,7 @@ class LightsOut404App {
         this.inMatch = false;
         this.vhs.clearScare();
         this.controls.setActive(false);
+        this.landscape.setEnforceLandscape(true);
         this.summaryUI.show(msg.summary, this.currentHostId === this.myPlayerId);
         break;
       }

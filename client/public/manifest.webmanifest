@@ -1,0 +1,9 @@
+{
+  "name": "熄灯 404 — 宿舍多人恐怖追杀",
+  "short_name": "熄灯 404",
+  "start_url": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#050708",
+  "theme_color": "#050708"
+}

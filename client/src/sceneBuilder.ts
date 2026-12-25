@@ -69,13 +69,21 @@ export class DormSceneRenderer {
     this.tex = createRetroTexturePack();
     this.scene.add(this.worldGroup);
     this.loadMap(initialMapId);
-    window.addEventListener('resize', () => this.resize());
   }
 
-  resize(): void {
-    const w = Math.max(320, Math.floor(window.innerWidth * this.pixelScale));
-    const h = Math.max(180, Math.floor(window.innerHeight * this.pixelScale));
-    this.camera.aspect = window.innerWidth / window.innerHeight;
+  resize(targetWidth?: number, targetHeight?: number): void {
+    const parent = this.renderer.domElement.parentElement;
+    const cssW = Math.max(
+      1,
+      Math.round(targetWidth ?? (parent && parent.clientWidth > 0 ? parent.clientWidth : window.innerWidth)),
+    );
+    const cssH = Math.max(
+      1,
+      Math.round(targetHeight ?? (parent && parent.clientHeight > 0 ? parent.clientHeight : window.innerHeight)),
+    );
+    const w = Math.max(320, Math.floor(cssW * this.pixelScale));
+    const h = Math.max(180, Math.floor(cssH * this.pixelScale));
+    this.camera.aspect = cssW / cssH;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h, false);
   }

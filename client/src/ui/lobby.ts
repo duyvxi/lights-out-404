@@ -28,6 +28,7 @@ export interface LobbyCallbacks {
   onSelectGhost(ghostType: GhostType): void;
   onStartGame(): void;
   onUserGesture(): void;
+  onRequestLandscapeFullscreen(): void;
 }
 
 export class LobbyUI {
@@ -109,7 +110,10 @@ export class LobbyUI {
     const canRestore = this.savedSession && Date.now() - this.savedSession.savedAt < 90_000;
     this.root.innerHTML = `
       <div class="panel-card">
-        <h1 class="game-title">熄灯 404</h1>
+        <div class="lobby-header-row">
+          <h1 class="game-title">熄灯 404</h1>
+          <button id="btn-lobby-landscape" class="btn secondary mobile-only-btn" type="button">切换全屏横屏</button>
+        </div>
         <p class="game-subtitle">
           午夜封校 · 废弃老校区三层立体综合体（6.9 倍超大场景）+ 经典 404 宿舍楼 · 3D 复古 VHS 1vN 恐怖追杀<br/>
           联机状态：${this.wsConnected ? `<span style="color:#9ee8a6">● ${esc(this.statusLabel || '已连接服务器')}</span>` : `<span style="color:#f5b942">● ${esc(this.statusLabel || '正在连接服务器...')}</span>`}
@@ -181,6 +185,11 @@ export class LobbyUI {
         this.cb.onJoinRoom(this.savedSession.roomCode, this.savedSession.nickname, this.savedSession.reconnectToken);
       }
     });
+
+    this.root.querySelector('#btn-lobby-landscape')?.addEventListener('click', () => {
+      this.cb.onUserGesture();
+      this.cb.onRequestLandscapeFullscreen();
+    });
   }
 
   private renderRoom(lobby: RoomLobbySnapshot): void {
@@ -196,6 +205,7 @@ export class LobbyUI {
             <div class="room-code-num">${esc(lobby.roomCode)}</div>
           </div>
           <div class="btn-row" style="margin-top:0">
+            <button id="btn-room-landscape" class="btn secondary mobile-only-btn" type="button">全屏横屏</button>
             <button id="btn-copy-link" class="btn secondary">复制直连网址</button>
             <button id="btn-leave" class="btn">退出房间</button>
           </div>
@@ -293,8 +303,14 @@ export class LobbyUI {
       this.cb.onToggleReady(!me?.ready);
     });
 
+    this.root.querySelector('#btn-room-landscape')?.addEventListener('click', () => {
+      this.cb.onUserGesture();
+      this.cb.onRequestLandscapeFullscreen();
+    });
+
     this.root.querySelector('#btn-start')?.addEventListener('click', () => {
       this.cb.onUserGesture();
+      this.cb.onRequestLandscapeFullscreen();
       this.cb.onStartGame();
     });
 

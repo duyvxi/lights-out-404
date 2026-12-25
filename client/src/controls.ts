@@ -1,3 +1,5 @@
+import { mapTouchDeltaToViewport } from '../../shared/viewport.js';
+
 export interface ControlCallbacks {
   onInteractPress(): void;
   onToggleFlashlight(): void;
@@ -33,6 +35,7 @@ export class CrossPlatformControls {
   private isTouchMode = false;
   private isGhostOrMinion = false;
   private active = false;
+  private viewportRotated = false;
 
   private callbacks: ControlCallbacks;
   private canvas: HTMLCanvasElement;
@@ -60,9 +63,18 @@ export class CrossPlatformControls {
   setActive(active: boolean): void {
     this.active = active;
     if (!active && document.pointerLockElement === this.canvas) {
-      document.exitPointerLock();
+      try {
+        Promise.resolve(document.exitPointerLock?.()).catch(() => {});
+      } catch {
+        // ignore pointer lock exit failures
+      }
     }
     this.updateTouchVisibility();
+  }
+
+  setViewportRotated(rotated: boolean): void {
+    this.viewportRotated = rotated;
+    this.detectTouchMode();
   }
 
   setRoleMode(isGhost: boolean, isMinion: boolean): void {
@@ -113,8 +125,8 @@ export class CrossPlatformControls {
 
   private detectTouchMode(): void {
     const coarse = window.matchMedia('(pointer: coarse)').matches;
-    const smallViewport = window.innerWidth <= 900;
-    this.isTouchMode = coarse || smallViewport || 'ontouchstart' in window;
+    const smallViewport = window.innerWidth <= 900 || Math.min(window.innerWidth, window.innerHeight) <= 540;
+    this.isTouchMode = coarse || smallViewport || this.viewportRotated || 'ontouchstart' in window;
     this.updateTouchVisibility();
   }
 
@@ -147,7 +159,11 @@ export class CrossPlatformControls {
       if (!this.active) return;
       this.callbacks.onUserGesture();
       if (!this.isTouchMode && document.pointerLockElement !== this.canvas) {
-        this.canvas.requestPointerLock?.();
+        try {
+          Promise.resolve(this.canvas.requestPointerLock?.()).catch(() => {});
+        } catch {
+          // ignore pointer lock errors in unfocused frames
+        }
       }
     });
 
@@ -232,12 +248,13 @@ export class CrossPlatformControls {
         if (this.lookTouchId === null) return;
         for (const t of Array.from(e.changedTouches)) {
           if (t.identifier === this.lookTouchId) {
-            const dx = t.clientX - this.lastLookX;
-            const dy = t.clientY - this.lastLookY;
+            const rawDx = t.clientX - this.lastLookX;
+            const rawDy = t.clientY - this.lastLookY;
             this.lastLookX = t.clientX;
             this.lastLookY = t.clientY;
-            this.yaw -= dx * 0.0062;
-            this.pitch = Math.max(-1.25, Math.min(1.25, this.pitch - dy * 0.0045));
+            const mapped = mapTouchDeltaToViewport(rawDx, rawDy, this.viewportRotated);
+            this.yaw -= mapped.dx * 0.0062;
+            this.pitch = Math.max(-1.25, Math.min(1.25, this.pitch - mapped.dy * 0.0045));
             break;
           }
         }
@@ -283,13 +300,12 @@ export class CrossPlatformControls {
     const rect = this.joyBase.getBoundingClientRect();
     const cx = rect.left + rect.width / 2;
     const cy = rect.top + rect.height / 2;
-    const maxR = rect.width * 0.42;
-    const dx = clientX - cx;
-    const dy = clientY - cy;
-    const dist = Math.hypot(dx, dy);
+    const maxR = Math.min(rect.width, rect.height) * 0.42;
+    const mapped = mapTouchDeltaToViewport(clientX - cx, clientY - cy, this.viewportRotated);
+    const dist = Math.hypot(mapped.dx, mapped.dy);
     const clamped = Math.min(dist, maxR);
-    const nx = dist > 0.001 ? dx / dist : 0;
-    const ny = dist > 0.001 ? dy / dist : 0;
+    const nx = dist > 0.001 ? mapped.dx / dist : 0;
+    const ny = dist > 0.001 ? mapped.dy / dist : 0;
     const px = nx * clamped;
     const py = ny * clamped;
     this.joyKnob.style.transform = `translate(${px.toFixed(1)}px, ${py.toFixed(1)}px)`;
