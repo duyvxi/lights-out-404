@@ -19,6 +19,7 @@
       <!-- 3D Viewport Layer -->
       <div id="game-viewport" class="hidden">
         <canvas id="three-canvas"></canvas>
+        <div id="night-vision-overlay" class="hidden" data-nv-mode="normal"></div>
         <canvas id="vhs-static-canvas"></canvas>
         <div id="crt-scanlines"></div>
         <div id="danger-vignette"></div>
@@ -32,6 +33,7 @@
           <div class="vhs-rec">
             <span class="rec-dot"></span>
             <span id="vhs-timestamp">REC 2004-11-04 02:14:00 · CAM-04</span>
+            <span id="nvg-status-badge" class="nvg-badge hidden">NVG</span>
           </div>
           <div id="phase-banner" class="phase-banner">阶段一：寻找保险丝并修复配电闸</div>
           <div class="vhs-right-group">
@@ -78,6 +80,21 @@
               <span style="color:#f59e0b">■ 3处关押点</span>
               <span style="color:#fb923c">┄ B1地下管廊</span>
             </div>
+          </div>
+        </div>
+
+        <!-- Survivor Real-Time Multi-Floor Minimap (AC-71/AC-72/AC-73: current floor + self only, NEVER shows ghosts or teammates) -->
+        <div id="survivor-minimap" class="hidden" data-control-id="minimap">
+          <div class="minimap-header">
+            <span id="minimap-floor-badge" class="minimap-floor-badge">1F 一层</span>
+            <div class="minimap-actions">
+              <button id="minimap-expand-btn" class="minimap-mini-btn" type="button">放大</button>
+              <button id="minimap-toggle-btn" class="minimap-mini-btn" type="button">收起</button>
+            </div>
+          </div>
+          <div class="minimap-body">
+            <canvas id="minimap-canvas" width="260" height="196"></canvas>
+            <div id="minimap-exit-hint" class="minimap-exit-hint hidden"></div>
           </div>
         </div>
 

@@ -8,6 +8,7 @@ import { DormSceneRenderer } from './sceneBuilder.js';
 import { HudUI } from './ui/hud.js';
 import { LobbyUI } from './ui/lobby.js';
 import { MapBoardUI } from './ui/mapBoard.js';
+import { SurvivorMinimapUI } from './ui/minimap.js';
 import { TouchSettingsEditor } from './ui/settingsEditor.js';
 import { SummaryUI } from './ui/summary.js';
 import { VhsOverlayController } from './vhsOverlay.js';
@@ -29,6 +30,7 @@ class LightsOut404App {
   private lobbyUI: LobbyUI;
   private hudUI: HudUI;
   private mapBoardUI = new MapBoardUI();
+  private minimapUI = new SurvivorMinimapUI();
   private summaryUI: SummaryUI;
 
   private myPlayerId = '';
@@ -62,6 +64,7 @@ class LightsOut404App {
       this.summaryEl,
       (layout) => {
         this.controls.setViewportRotated(layout.rotated);
+        this.minimapUI.setViewportSize(layout.logicalWidth, layout.logicalHeight);
         if (this.sceneRenderer) {
           this.sceneRenderer.resize(layout.logicalWidth, layout.logicalHeight);
         }
@@ -73,6 +76,7 @@ class LightsOut404App {
       isViewportRotated: () => this.landscape.layout.rotated,
       onApply: (cfg) => {
         this.controls.setLookSensitivity(cfg.lookSensitivity);
+        this.minimapUI.setUserLayout(cfg.controls.minimap);
         if (this.sceneRenderer) {
           this.sceneRenderer.setVisualSettings(cfg.graphicsQuality, cfg.brightnessOffset);
         }
@@ -155,6 +159,8 @@ class LightsOut404App {
         this.inMatch = false;
         this.latestState = null;
         this.vhs.clearScare();
+        this.vhs.clearNightVision();
+        this.minimapUI.hide();
         this.controls.setActive(false);
         this.landscape.setEnforceLandscape(false);
         this.viewportEl.classList.add('hidden');
@@ -180,6 +186,8 @@ class LightsOut404App {
         renderer.resetDynamicEntities();
         const { logicalWidth, logicalHeight, rotated } = this.landscape.layout;
         renderer.resize(logicalWidth, logicalHeight);
+        this.minimapUI.setViewportSize(logicalWidth, logicalHeight);
+        this.minimapUI.setUserLayout(this.settingsEditor.getConfig().controls.minimap);
         this.controls.setViewportRotated(rotated);
         this.controls.setActive(true);
         this.settingsEditor.applyToLiveDom();
@@ -222,6 +230,8 @@ class LightsOut404App {
         this.currentHostId = msg.hostId;
         this.inMatch = false;
         this.vhs.clearScare();
+        this.vhs.clearNightVision();
+        this.minimapUI.hide();
         this.controls.setActive(false);
         this.landscape.setEnforceLandscape(true);
         this.summaryUI.show(msg.summary, this.currentHostId === this.myPlayerId);
@@ -262,6 +272,9 @@ class LightsOut404App {
 
       const renderer = this.ensureRenderer();
       renderer.syncAndRender(this.latestState, this.myPlayerId, this.controls.yaw, this.controls.pitch, now / 1000);
+      const vision = renderer.getLastVisionProfile();
+
+      this.minimapUI.update(this.latestState, this.myPlayerId, this.controls.yaw, now);
 
       this.vhs.update(
         this.latestState.elapsedSec,
@@ -270,6 +283,8 @@ class LightsOut404App {
         this.latestState.myBlindTimer,
         this.latestState.phase === 'FINAL_ESCAPE',
         this.latestState.activeHorrorEvent,
+        vision?.nvMode ?? 'normal',
+        vision?.nvBadgeLabel ?? '',
       );
       this.audio.updateHeartbeatAndAlarm(
         dt,

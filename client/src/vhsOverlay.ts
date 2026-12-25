@@ -1,4 +1,5 @@
 import type { ActiveHorrorEvent, JumpscarePayload } from '../../shared/protocol.js';
+import type { NightVisionMode } from '../../shared/visualModes.js';
 
 export class VhsOverlayController {
   private staticCanvas: HTMLCanvasElement;
@@ -9,6 +10,8 @@ export class VhsOverlayController {
   private dangerVignette: HTMLElement;
   private blindFlash: HTMLElement;
   private timestampEl: HTMLElement;
+  private nightVisionEl: HTMLElement | null;
+  private nvgBadgeEl: HTMLElement | null;
   private scareEndTime = 0;
   private activeScareStyle: JumpscarePayload['style'] = 'entity';
   private frameCounter = 0;
@@ -22,6 +25,8 @@ export class VhsOverlayController {
     this.dangerVignette = document.getElementById('danger-vignette')!;
     this.blindFlash = document.getElementById('blind-flash')!;
     this.timestampEl = document.getElementById('vhs-timestamp')!;
+    this.nightVisionEl = document.getElementById('night-vision-overlay');
+    this.nvgBadgeEl = document.getElementById('nvg-status-badge');
 
     this.staticCanvas.width = 160;
     this.staticCanvas.height = 90;
@@ -41,6 +46,17 @@ export class VhsOverlayController {
     this.scareLayer.classList.add('hidden');
   }
 
+  clearNightVision(): void {
+    if (this.nightVisionEl) {
+      this.nightVisionEl.classList.add('hidden');
+      this.nightVisionEl.setAttribute('data-nv-mode', 'normal');
+    }
+    if (this.nvgBadgeEl) {
+      this.nvgBadgeEl.classList.add('hidden');
+      this.nvgBadgeEl.textContent = '';
+    }
+  }
+
   update(
     elapsedSec: number,
     interference: number,
@@ -48,8 +64,23 @@ export class VhsOverlayController {
     blindTimer: number,
     finalEscapeRed: boolean,
     activeHorrorEvent: ActiveHorrorEvent | null = null,
+    nvMode: NightVisionMode = 'normal',
+    nvBadgeLabel = '',
   ): void {
     this.frameCounter++;
+    const isNightVision = nvMode !== 'normal';
+
+    if (this.nightVisionEl) {
+      this.nightVisionEl.classList.toggle('hidden', !isNightVision);
+      this.nightVisionEl.setAttribute('data-nv-mode', nvMode);
+    }
+    if (this.nvgBadgeEl) {
+      this.nvgBadgeEl.classList.toggle('hidden', !isNightVision || !nvBadgeLabel);
+      if (isNightVision && nvBadgeLabel) {
+        this.nvgBadgeEl.textContent = nvBadgeLabel;
+      }
+    }
+
     // F-06: Boost VHS snow & tracking tear during BROADCAST / FLICKER horror events
     const eventBoost =
       activeHorrorEvent?.type === 'BROADCAST' ? 0.38 : activeHorrorEvent?.type === 'FLICKER' ? 0.16 : 0;
@@ -70,22 +101,30 @@ export class VhsOverlayController {
       const h = this.staticCanvas.height;
       const img = this.staticCtx.createImageData(w, h);
       const data = img.data;
-      const boost = 0.12 + effectiveInterference * 0.88;
+      const boost = (isNightVision ? 0.16 : 0.12) + effectiveInterference * 0.88;
       for (let i = 0; i < data.length; i += 4) {
         const v = Math.random() * 255 * boost;
-        data[i] = v;
-        data[i + 1] = v * (1 - effectiveInterference * 0.25);
-        data[i + 2] = v;
-        data[i + 3] = Math.min(255, Math.floor(35 + effectiveInterference * 200));
+        if (isNightVision) {
+          data[i] = v * 0.42;
+          data[i + 1] = Math.min(255, v * 1.18);
+          data[i + 2] = v * 0.56;
+        } else {
+          data[i] = v;
+          data[i + 1] = v * (1 - effectiveInterference * 0.25);
+          data[i + 2] = v;
+        }
+        data[i + 3] = Math.min(255, Math.floor((isNightVision ? 44 : 35) + effectiveInterference * 200));
       }
       this.staticCtx.putImageData(img, 0, 0);
       // Horizontal VHS tracking tear bar when ghost is nearby or during broadcast
       if (effectiveInterference > 0.25) {
-        this.staticCtx.fillStyle = 'rgba(255,255,255,0.45)';
+        this.staticCtx.fillStyle = isNightVision ? 'rgba(134, 239, 172, 0.48)' : 'rgba(255,255,255,0.45)';
         const barY = Math.floor(Math.random() * h);
         this.staticCtx.fillRect(0, barY, w, 2 + Math.floor(effectiveInterference * 6));
       }
-      this.staticCanvas.style.opacity = String(Math.min(0.85, 0.1 + effectiveInterference * 0.72));
+      this.staticCanvas.style.opacity = String(
+        Math.min(0.85, (isNightVision ? 0.16 : 0.1) + effectiveInterference * 0.72),
+      );
     }
 
     // Danger red pulse vignette (also acts as iOS tactile fallback per WL-05)

@@ -2,6 +2,7 @@ import { JOYSTICK_SPRINT_RADIUS_RATIO } from './constants.js';
 
 export type TouchControlId =
   | 'joystick'
+  | 'minimap'
   | 'tc-interact'
   | 'tc-turn180'
   | 'tc-flashlight'
@@ -37,7 +38,7 @@ export interface TouchSettingsConfig {
   controls: Record<TouchControlId, TouchControlLayoutItem>;
 }
 
-export const TOUCH_SETTINGS_VERSION = 2;
+export const TOUCH_SETTINGS_VERSION = 3;
 export const TOUCH_CONTROL_SCALE_MIN = 0.6;
 export const TOUCH_CONTROL_SCALE_MAX = 1.6;
 export const TOUCH_CONTROL_OPACITY_MIN = 0.35;
@@ -49,6 +50,7 @@ export const BRIGHTNESS_OFFSET_MAX = 0.4;
 
 export const TOUCH_CONTROL_METAS: TouchControlMeta[] = [
   { id: 'joystick', label: '移动摇杆', roleScope: 'both', baseWidth: 92, baseHeight: 92 },
+  { id: 'minimap', label: '楼层小地图', roleScope: 'survivor', baseWidth: 140, baseHeight: 128 },
   { id: 'tc-interact', label: '交互/躲藏', roleScope: 'both', baseWidth: 74, baseHeight: 38 },
   { id: 'tc-turn180', label: '180°回头', roleScope: 'both', baseWidth: 74, baseHeight: 38 },
   { id: 'tc-flashlight', label: '手电筒', roleScope: 'survivor', baseWidth: 74, baseHeight: 38 },
@@ -69,6 +71,7 @@ export const DEFAULT_TOUCH_SETTINGS: TouchSettingsConfig = {
   graphicsQuality: 'crisp_ps1',
   controls: {
     joystick: { xPct: 12, yPct: 74, scale: 1.0, opacity: 0.92 },
+    minimap: { xPct: 89, yPct: 29, scale: 1.0, opacity: 0.9 },
     'tc-slot-0': { xPct: 78, yPct: 55, scale: 1.0, opacity: 0.92 },
     'tc-slot-1': { xPct: 91, yPct: 55, scale: 1.0, opacity: 0.92 },
     'tc-turn180': { xPct: 78, yPct: 71, scale: 1.0, opacity: 0.92 },

@@ -3,6 +3,14 @@ import { DEFAULT_MAP_ID, FLOOR_HEIGHT, type MapId } from '../../shared/constants
 import { getMapData, isPointIndoors, type DormMapData, type WallMaterial } from '../../shared/mapData.js';
 import type { GameStateSnapshot } from '../../shared/protocol.js';
 import type { GraphicsQuality } from '../../shared/touchLayout.js';
+import {
+  evalFaultyLightFactor,
+  resolveViewerVisionProfile,
+  selectNearestIndoorLightIndices,
+  type IndoorFaultLightMode,
+  type NightVisionMode,
+  type ViewerVisionProfile,
+} from '../../shared/visualModes.js';
 import { createCharacterVisual, updateCharacterVisual, type CharacterVisual } from './characterMesh.js';
 import { createCharacterTexturePack, type CharacterTexturePack } from './characterTextures.js';
 import { createPickupVisual, disposeObjectTree } from './pickupModels.js';
@@ -30,6 +38,21 @@ interface StreetLampEntry {
   bulbMat: THREE.MeshBasicMaterial;
 }
 
+interface FaultyFixtureEntry {
+  x: number;
+  y: number;
+  z: number;
+  mode: IndoorFaultLightMode;
+  baseColor: THREE.Color;
+  baseIntensity: number;
+  distance: number;
+  phase: number;
+  emissiveMat: THREE.MeshBasicMaterial;
+  currentFactor: number;
+}
+
+const MAX_INDOOR_FAULT_POINT_LIGHTS = 10;
+
 interface GameRenderStats {
   canvasWidth: number;
   canvasHeight: number;
@@ -38,6 +61,11 @@ interface GameRenderStats {
   indoorBlend: number;
   hemiIntensity: number;
   flashlightIntensity: number;
+  ambientIntensity: number;
+  fogDensity: number;
+  nvMode: NightVisionMode;
+  faultyFixtureCount: number;
+  activeIndoorPointLights: number;
 }
 
 declare global {
@@ -108,14 +136,19 @@ export class DormSceneRenderer {
   private radarMeshes: THREE.Mesh[] = [];
   private corridorFixtures: CorridorFixtureEntry[] = [];
   private streetLamps: StreetLampEntry[] = [];
+  private faultyFixtures: FaultyFixtureEntry[] = [];
+  private indoorFaultLightPool: THREE.PointLight[] = [];
+  private nearestIdxScratch: number[] = [];
+  private nearestScoreScratch: number[] = [];
   private beaconLights: THREE.PointLight[] = [];
   private spectralNodeRings: THREE.Mesh[] = [];
   private exitShutterMeshes: ExitGateMeshEntry[] = [];
   private signpostTextures: THREE.CanvasTexture[] = [];
 
   private readonly outdoorBgColor = new THREE.Color(0x222536);
-  private readonly indoorBgColor = new THREE.Color(0x0c0f16);
-  private readonly blackoutBgColor = new THREE.Color(0x090b12);
+  private readonly indoorBgColor = new THREE.Color(0x101520);
+  private readonly blackoutBgColor = new THREE.Color(0x0b0e16);
+  private readonly finalRedColor = new THREE.Color(0xff3344);
   private readonly activeBgColor = new THREE.Color(0x222536);
 
   private fog: THREE.FogExp2;
@@ -125,6 +158,7 @@ export class DormSceneRenderer {
   private graphicsQuality: GraphicsQuality = 'crisp_ps1';
   private brightnessOffset = 0.0;
   private indoorBlend = 0.0;
+  private lastVisionProfile: ViewerVisionProfile | null = null;
   private lastCssW = 1280;
   private lastCssH = 800;
 
@@ -157,14 +191,25 @@ export class DormSceneRenderer {
     this.playerFlashlight.target = target;
 
     // Close-range faint ambient silhouette (prevents pitch-black wall bumping without drowning out flashlight!)
-    this.playerAmbient = new THREE.PointLight(0xdce6f5, 0.28, 5.8);
+    this.playerAmbient = new THREE.PointLight(0xdce6f5, 0.36, 8.5);
     this.camera.add(this.playerAmbient);
     this.scene.add(this.camera);
+
+    // AC-70: Fixed-size WebGL PointLight pool for nearest indoor faulty tubes & emergency exit signs
+    for (let i = 0; i < MAX_INDOOR_FAULT_POINT_LIGHTS; i++) {
+      const pl = new THREE.PointLight(0xd9f2e6, 0, 15, 1.35);
+      this.scene.add(pl);
+      this.indoorFaultLightPool.push(pl);
+    }
 
     this.tex = createRetroTexturePack();
     this.charTex = createCharacterTexturePack();
     this.scene.add(this.worldGroup);
     this.loadMap(initialMapId);
+  }
+
+  getLastVisionProfile(): ViewerVisionProfile | null {
+    return this.lastVisionProfile;
   }
 
   setVisualSettings(quality: GraphicsQuality, brightnessOffset: number): void {
@@ -242,6 +287,10 @@ export class DormSceneRenderer {
     this.panelLights.clear();
     this.corridorFixtures = [];
     this.streetLamps = [];
+    this.faultyFixtures = [];
+    for (const pl of this.indoorFaultLightPool) {
+      pl.intensity = 0;
+    }
     this.beaconLights = [];
     this.spectralNodeRings = [];
     this.exitShutterMeshes = [];
@@ -811,11 +860,50 @@ export class DormSceneRenderer {
       }
     }
 
-    // 14. Lights + Physical 3D Ceiling Fluorescent Tubes & Campus Streetlamp Poles (AC-64)
+    // 14. Lights + Physical 3D Ceiling Fluorescent Tubes, Faulty/Emergency Fixtures & Streetlamp Poles (AC-64 / AC-70)
     const fixtureHousingMat = new THREE.MeshStandardMaterial({ color: 0x2b3033, roughness: 0.7, metalness: 0.4 });
+    const emergencyBoxMat = new THREE.MeshStandardMaterial({ color: 0x16241d, roughness: 0.65, metalness: 0.35 });
     const lampPoleMat = new THREE.MeshStandardMaterial({ color: 0x20262c, roughness: 0.75, metalness: 0.55 });
 
-    for (const ld of map.lights) {
+    for (let li = 0; li < map.lights.length; li++) {
+      const ld = map.lights[li];
+
+      if (ld.mode === 'faulty_tube' || ld.mode === 'emergency_exit') {
+        const emissiveMat = new THREE.MeshBasicMaterial({ color: ld.color });
+        if (ld.mode === 'faulty_tube') {
+          const grp = new THREE.Group();
+          grp.position.set(ld.x, ld.y + 0.16, ld.z);
+          // Slight eerie tilt on aging loose campus fluorescent tubes
+          grp.rotation.z = ((li % 3) - 1) * 0.055;
+          const housing = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.08, 0.2), fixtureHousingMat);
+          housing.position.y = 0.06;
+          const tube = new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.055, 0.095), emissiveMat);
+          grp.add(housing, tube);
+          this.worldGroup.add(grp);
+        } else {
+          // Green glowing "安全出口" emergency sign box
+          const grp = new THREE.Group();
+          grp.position.set(ld.x, ld.y + 0.08, ld.z);
+          const box = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.24, 0.16), emergencyBoxMat);
+          const face = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.14, 0.18), emissiveMat);
+          grp.add(box, face);
+          this.worldGroup.add(grp);
+        }
+        this.faultyFixtures.push({
+          x: ld.x,
+          y: ld.y,
+          z: ld.z,
+          mode: ld.mode,
+          baseColor: new THREE.Color(ld.color),
+          baseIntensity: ld.intensity,
+          distance: ld.distance,
+          phase: ld.phase ?? li * 1.17,
+          emissiveMat,
+          currentFactor: 0.8,
+        });
+        continue;
+      }
+
       const pt = new THREE.PointLight(ld.color, ld.intensity, ld.distance);
       pt.position.set(ld.x, ld.y, ld.z);
       this.worldGroup.add(pt);
@@ -862,31 +950,44 @@ export class DormSceneRenderer {
     this.indoorBlend += (targetIndoor - this.indoorBlend) * 0.12;
     const ind = this.indoorBlend;
 
-    // Brightness compensation multiplier from Settings (AC-66)
-    const brightMult = Math.max(0.7, 1.0 + this.brightnessOffset * 1.15);
+    // AC-70 / AC-74: Resolve unified lighting & passive cold-green ghost night-vision profile
+    const profile = resolveViewerVisionProfile({
+      role: me?.role ?? 'survivor',
+      status: me?.status ?? 'alive',
+      ghostType: me?.ghostType,
+      isBlackout,
+      lightsOn: state.lightsOn,
+      indoorBlend: ind,
+      brightnessOffset: this.brightnessOffset,
+      flashlightOn: me?.flashlightOn,
+      battery: me?.battery,
+      isFlicker,
+      timeSec,
+    });
+    this.lastVisionProfile = profile;
 
-    // AC-65: Moody Blue-Hour Dusk outdoors -> Dark horror interiors where Flashlight is essential! (P2-04 zero per-frame Color allocs)
-    if (isBlackout) {
-      this.activeBgColor.copy(this.blackoutBgColor);
+    if (profile.nvMode === 'normal') {
+      if (isBlackout) {
+        this.activeBgColor.copy(this.blackoutBgColor);
+      } else {
+        this.activeBgColor.copy(this.outdoorBgColor).lerp(this.indoorBgColor, ind);
+      }
     } else {
-      this.activeBgColor.copy(this.outdoorBgColor).lerp(this.indoorBgColor, ind);
+      this.activeBgColor.setHex(profile.bgHex);
     }
 
     if (this.scene.background instanceof THREE.Color) {
       this.scene.background.copy(this.activeBgColor);
     }
-    this.fog.color.copy(this.activeBgColor);
+    this.fog.color.setHex(profile.nvMode === 'normal' ? this.activeBgColor.getHex() : profile.fogHex);
+    this.fog.density = profile.fogDensity;
 
-    const poweredBoost = state.lightsOn ? 0.18 : 0.0;
-    const baseHemiOutdoor = 0.52;
-    const baseHemiIndoor = 0.2 + poweredBoost;
-    const rawHemi = isBlackout
-      ? 0.14
-      : baseHemiOutdoor * (1 - ind) + baseHemiIndoor * ind;
-    this.hemiLight.intensity = rawHemi * brightMult;
+    this.hemiLight.color.setHex(profile.hemiSkyHex);
+    this.hemiLight.groundColor.setHex(profile.hemiGroundHex);
+    this.hemiLight.intensity = profile.hemiIntensity;
+    this.duskSunLight.intensity = profile.sunIntensity;
 
-    const rawSun = isBlackout ? 0.06 : 0.42 * (1 - ind) + 0.09 * ind;
-    this.duskSunLight.intensity = rawSun * brightMult;
+    this.renderer.toneMappingExposure = 1.0 + this.brightnessOffset * 0.55 + profile.exposureBoost;
 
     if (me) {
       const eyeH = me.hidingSpotId ? 1.05 : me.crouching ? 0.95 : 1.55;
@@ -896,44 +997,15 @@ export class DormSceneRenderer {
       this.camera.rotation.y = camYaw;
       this.camera.rotation.x = camPitch;
 
-      const baseFog = 0.023 * (1 - ind) + 0.036 * ind;
-      const blackoutFog = 0.044;
+      this.playerFlashlight.color.setHex(profile.flashlightColorHex);
+      this.playerFlashlight.angle = profile.flashlightAngle;
+      this.playerFlashlight.penumbra = profile.flashlightPenumbra;
+      this.playerFlashlight.distance = profile.flashlightDistance;
+      this.playerFlashlight.intensity = profile.flashlightIntensity;
 
-      if (me.role === 'ghost' && me.ghostType === 'blind') {
-        this.fog.density = 0.135;
-        this.playerFlashlight.intensity = 2.4;
-        this.playerAmbient.intensity = 0.45 * brightMult;
-        this.playerAmbient.distance = 6.5;
-      } else if (me.role === 'ghost' || me.status === 'minion') {
-        this.fog.density = isBlackout ? blackoutFog * 0.78 : baseFog * 0.85;
-        this.playerFlashlight.intensity = 5.5;
-        this.playerFlashlight.color.setHex(me.status === 'minion' ? 0xdca5a5 : 0xc8d4e8);
-        this.playerAmbient.intensity = 0.72 * brightMult;
-        this.playerAmbient.distance = 11.0;
-      } else {
-        this.fog.density = isBlackout ? blackoutFog : baseFog;
-        this.playerFlashlight.color.setHex(0xfff2d4);
-        const lowBattFlicker = (me.battery ?? 100) < 15 && Math.sin(timeSec * 32) > 0.3 ? 0.3 : 1.0;
-        const eventSputter =
-          isFlicker && Math.sin(timeSec * 38) > 0.45
-            ? 0.42
-            : isBlackout && Math.sin(timeSec * 19) > 0.74
-              ? 0.55
-              : 1.0;
-        // Powerful focused beam when ON -> stark contrast against dark indoor hallways!
-        this.playerFlashlight.intensity = me.flashlightOn ? 21.5 * lowBattFlicker * eventSputter : 0;
-
-        // Close-range faint outline ambient (only 5.5m radius) so turning OFF flashlight feels genuinely dark yet navigable
-        const baseAmb = isBlackout
-          ? me.flashlightOn
-            ? 0.28
-            : 0.2
-          : me.flashlightOn
-            ? 0.34
-            : 0.24 * (1 - ind) + 0.22 * ind;
-        this.playerAmbient.intensity = baseAmb * brightMult;
-        this.playerAmbient.distance = 5.6;
-      }
+      this.playerAmbient.color.setHex(profile.ambientColorHex);
+      this.playerAmbient.intensity = profile.ambientIntensity;
+      this.playerAmbient.distance = profile.ambientDistance;
     }
 
     // Update doors & B1 vertical blast shutters
@@ -1032,10 +1104,53 @@ export class DormSceneRenderer {
         cf.light.intensity = 1.45 * sputter;
         cf.tubeMat.color.setHex(sputter > 0.5 ? 0xe6f2dc : 0x3b423d);
       } else {
-        // Unpowered corridors stay ominously dim so the survivor's flashlight cuts through the gloom!
-        cf.light.color.setHex(0x7d8ea8);
-        cf.light.intensity = 0.16;
-        cf.tubeMat.color.setHex(0x2d3336);
+        // Unpowered corridors keep faint silhouette glow while faulty fixtures outline interior rooms
+        cf.light.color.setHex(0x8fa6bd);
+        cf.light.intensity = 0.38;
+        cf.tubeMat.color.setHex(0x434d4f);
+      }
+    }
+
+    // AC-70 / WL-16: Update all physical indoor faulty fluorescent tubes & emergency exit boxes + nearest 10-light WebGL pool
+    const nvFaultDamp = profile.nvMode === 'normal' ? 1.0 : 0.55;
+    for (let i = 0; i < this.faultyFixtures.length; i++) {
+      const fx = this.faultyFixtures[i];
+      const factor = evalFaultyLightFactor(timeSec, fx.phase, fx.mode, isBlackout, state.lightsOn, isFinalRed);
+      fx.currentFactor = factor;
+      const matGlow = Math.min(1.0, Math.max(0.18, factor));
+      if (isFinalRed) {
+        fx.emissiveMat.color.copy(this.finalRedColor).multiplyScalar(matGlow);
+      } else {
+        fx.emissiveMat.color.copy(fx.baseColor).multiplyScalar(matGlow);
+      }
+    }
+
+    const viewerX = me?.x ?? 0;
+    const viewerY = me?.y ?? 0;
+    const viewerZ = me?.z ?? 0;
+    const nearestIdx = selectNearestIndoorLightIndices(
+      this.faultyFixtures,
+      viewerX,
+      viewerY,
+      viewerZ,
+      MAX_INDOOR_FAULT_POINT_LIGHTS,
+      this.nearestIdxScratch,
+      this.nearestScoreScratch,
+    );
+    for (let pIdx = 0; pIdx < this.indoorFaultLightPool.length; pIdx++) {
+      const pl = this.indoorFaultLightPool[pIdx];
+      if (pIdx < nearestIdx.length) {
+        const fx = this.faultyFixtures[nearestIdx[pIdx]];
+        pl.position.set(fx.x, fx.y, fx.z);
+        if (isFinalRed) {
+          pl.color.copy(this.finalRedColor);
+        } else {
+          pl.color.copy(fx.baseColor);
+        }
+        pl.distance = fx.distance;
+        pl.intensity = fx.baseIntensity * fx.currentFactor * nvFaultDamp;
+      } else {
+        pl.intensity = 0;
       }
     }
 
@@ -1110,9 +1225,10 @@ export class DormSceneRenderer {
       m.visible = true;
       m.position.set(mk.x, mk.y + 1.15, mk.z);
       m.lookAt(this.camera.position);
-      const scale = 1 + Math.sin(timeSec * 8 + i) * 0.25;
+      const scale = (1 + Math.sin(timeSec * 8 + i) * 0.25) * profile.radarScaleMultiplier;
       m.scale.setScalar(scale);
       const mat = m.material as THREE.MeshBasicMaterial;
+      mat.opacity = profile.nvMode === 'ghost_nv_blind' ? 0.96 : 0.85;
       mat.color.setHex(mk.kind === 'trapped' ? 0x4ade80 : mk.kind === 'marked' ? 0xff0033 : 0xf97316);
     }
 
@@ -1124,6 +1240,11 @@ export class DormSceneRenderer {
       indoorBlend: Number(this.indoorBlend.toFixed(2)),
       hemiIntensity: Number(this.hemiLight.intensity.toFixed(2)),
       flashlightIntensity: Number(this.playerFlashlight.intensity.toFixed(2)),
+      ambientIntensity: Number(this.playerAmbient.intensity.toFixed(2)),
+      fogDensity: Number(this.fog.density.toFixed(4)),
+      nvMode: profile.nvMode,
+      faultyFixtureCount: this.faultyFixtures.length,
+      activeIndoorPointLights: nearestIdx.length,
     };
 
     this.renderer.render(this.scene, this.camera);

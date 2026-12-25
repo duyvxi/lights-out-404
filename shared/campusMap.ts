@@ -967,6 +967,44 @@ export function buildAbandonedCampusMap(): DormMapData {
     { x: 38, y: 2.9, z: 16, color: 0xfef08a, intensity: 0, distance: 16, mode: 'corridor' },
     { x: -28, y: B1_Y + 2.7, z: 0, color: 0xfdba74, intensity: 0, distance: 14, mode: 'corridor' },
     { x: 28, y: B1_Y + 2.7, z: 0, color: 0xfdba74, intensity: 0, distance: 14, mode: 'corridor' },
+
+    // AC-70: Full indoor faulty fluorescent tubes & always-on emergency exit lights for clear room outlines
+    // West Dorm 1F
+    { x: -33.0, y: 2.88, z: -6.0, color: 0xd9f2e6, intensity: 1.55, distance: 15, mode: 'faulty_tube', phase: 0.4 },
+    { x: -33.0, y: 2.88, z: 15.0, color: 0xd9f2e6, intensity: 1.55, distance: 15, mode: 'faulty_tube', phase: 1.3 },
+    { x: -44.0, y: 2.88, z: 2.0, color: 0xcfe8dc, intensity: 1.4, distance: 14, mode: 'faulty_tube', phase: 2.1 },
+    { x: -47.0, y: 2.88, z: 10.5, color: 0xc4e6ea, intensity: 1.4, distance: 14, mode: 'faulty_tube', phase: 3.2 },
+    { x: -43.5, y: 2.88, z: 18.0, color: 0xffe4bd, intensity: 1.35, distance: 14, mode: 'faulty_tube', phase: 4.5 },
+    { x: -32.0, y: 2.72, z: 23.5, color: 0x4ade80, intensity: 1.25, distance: 13, mode: 'emergency_exit', phase: 0.8 },
+    // West Dorm 2F + Glass Skybridge
+    { x: -33.0, y: F2_Y + 2.88, z: -5.5, color: 0xd9f2e6, intensity: 1.55, distance: 15, mode: 'faulty_tube', phase: 5.1 },
+    { x: -44.5, y: F2_Y + 2.88, z: 4.0, color: 0xcfe8dc, intensity: 1.4, distance: 14, mode: 'faulty_tube', phase: 6.2 },
+    { x: -47.5, y: F2_Y + 2.88, z: 12.0, color: 0xc4e6ea, intensity: 1.4, distance: 14, mode: 'faulty_tube', phase: 7.4 },
+    { x: -34.0, y: F2_Y + 2.88, z: 19.5, color: 0xd9f2e6, intensity: 1.45, distance: 14, mode: 'faulty_tube', phase: 8.3 },
+    { x: -32.0, y: F2_Y + 2.26, z: -19.0, color: 0x4ade80, intensity: 1.25, distance: 14, mode: 'emergency_exit', phase: 1.9 },
+    // North Teaching 1F
+    { x: -25.0, y: 2.88, z: -37.5, color: 0xd4f0e4, intensity: 1.65, distance: 16, mode: 'faulty_tube', phase: 9.2 },
+    { x: -11.5, y: 2.88, z: -37.5, color: 0xd4f0e4, intensity: 1.65, distance: 16, mode: 'faulty_tube', phase: 10.4 },
+    { x: 0.0, y: 2.72, z: -28.5, color: 0x4ade80, intensity: 1.3, distance: 14, mode: 'emergency_exit', phase: 2.7 },
+    { x: 19.0, y: 2.88, z: -41.0, color: 0xd9f2e6, intensity: 1.45, distance: 14, mode: 'faulty_tube', phase: 11.6 },
+    { x: 29.0, y: 2.72, z: -30.0, color: 0x4ade80, intensity: 1.25, distance: 13, mode: 'emergency_exit', phase: 3.6 },
+    // North Teaching 2F
+    { x: -19.0, y: F2_Y + 2.88, z: -29.0, color: 0xd4f0e4, intensity: 1.55, distance: 16, mode: 'faulty_tube', phase: 12.1 },
+    { x: 16.0, y: F2_Y + 2.88, z: -29.0, color: 0xd4f0e4, intensity: 1.55, distance: 16, mode: 'faulty_tube', phase: 13.3 },
+    { x: -22.0, y: F2_Y + 2.88, z: -39.0, color: 0x86efac, intensity: 1.35, distance: 14, mode: 'faulty_tube', phase: 14.2 },
+    { x: -1.0, y: F2_Y + 2.88, z: -39.0, color: 0xd9f2e6, intensity: 1.45, distance: 14, mode: 'faulty_tube', phase: 15.0 },
+    { x: 15.0, y: F2_Y + 2.88, z: -39.0, color: 0xfce7b2, intensity: 1.45, distance: 14, mode: 'faulty_tube', phase: 16.4 },
+    // East Bathhouse & Old Canteen 1F
+    { x: 39.5, y: 2.88, z: -9.5, color: 0xcbe8f6, intensity: 1.55, distance: 15, mode: 'faulty_tube', phase: 17.2 },
+    { x: 51.0, y: 2.88, z: -2.0, color: 0xcbe8f6, intensity: 1.5, distance: 15, mode: 'faulty_tube', phase: 18.1 },
+    { x: 38.5, y: 2.88, z: 21.5, color: 0xfef0c0, intensity: 1.55, distance: 15, mode: 'faulty_tube', phase: 19.5 },
+    { x: 37.5, y: 2.72, z: 27.5, color: 0x4ade80, intensity: 1.25, distance: 13, mode: 'emergency_exit', phase: 4.9 },
+    // B1 Underground Boiler Hall & Utility Tunnels
+    { x: -10.5, y: B1_Y + 2.68, z: 0.0, color: 0xffd7aa, intensity: 1.55, distance: 15, mode: 'faulty_tube', phase: 20.3 },
+    { x: 10.5, y: B1_Y + 2.68, z: 0.0, color: 0xffd7aa, intensity: 1.55, distance: 15, mode: 'faulty_tube', phase: 21.7 },
+    { x: -37.0, y: B1_Y + 2.68, z: 16.0, color: 0xfcd9b6, intensity: 1.45, distance: 15, mode: 'faulty_tube', phase: 22.8 },
+    { x: 37.0, y: B1_Y + 2.68, z: 16.0, color: 0xfcd9b6, intensity: 1.45, distance: 15, mode: 'faulty_tube', phase: 23.6 },
+    { x: -3.0, y: B1_Y + 2.55, z: -24.0, color: 0x4ade80, intensity: 1.3, distance: 14, mode: 'emergency_exit', phase: 5.7 },
   ];
 
   const props: PropDef[] = [

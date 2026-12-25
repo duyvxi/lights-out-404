@@ -218,7 +218,8 @@ export interface LightDef {
   color: number;
   intensity: number;
   distance: number;
-  mode: 'corridor' | 'street' | 'static' | 'beacon';
+  mode: 'corridor' | 'street' | 'static' | 'beacon' | 'faulty_tube' | 'emergency_exit';
+  phase?: number;
 }
 
 export interface PropDef {

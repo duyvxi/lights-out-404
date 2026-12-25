@@ -404,6 +404,29 @@ function buildClassicDormMap(): DormMapData {
       { x: lx, y: 2.95, z: 0, color: 0xffe0a6, intensity: 0, distance: 12, mode: 'corridor' as const },
       { x: lx, y: FLOOR_HEIGHT + 2.95, z: 0, color: 0xffe0a6, intensity: 0, distance: 12, mode: 'corridor' as const },
     ]),
+    // AC-70 / V3.3-03: Classic dorm indoor faulty fluorescent tubes & emergency exit signs (100% wall/slab collision-free)
+    // 1F stairwells (under 2F landing slab y=3.20), lobby & dorm wings
+    { x: -17.4, y: 2.85, z: 2.2, color: 0x4ade80, intensity: 1.25, distance: 13, mode: 'emergency_exit', phase: 0.6 },
+    { x: 17.4, y: 2.85, z: 2.2, color: 0x4ade80, intensity: 1.25, distance: 13, mode: 'emergency_exit', phase: 1.7 },
+    { x: -1.0, y: 2.85, z: 10.5, color: 0x4ade80, intensity: 1.3, distance: 13, mode: 'emergency_exit', phase: 2.4 },
+    { x: -12.8, y: 2.88, z: -7.5, color: 0xd9f2e6, intensity: 1.45, distance: 13, mode: 'faulty_tube', phase: 3.1 },
+    { x: -6.4, y: 2.88, z: -7.5, color: 0xd9f2e6, intensity: 1.4, distance: 13, mode: 'faulty_tube', phase: 4.2 },
+    { x: 0.0, y: 2.88, z: -7.5, color: 0xc4e6ea, intensity: 1.45, distance: 13, mode: 'faulty_tube', phase: 5.3 },
+    { x: 6.4, y: 2.88, z: -7.5, color: 0xd9f2e6, intensity: 1.4, distance: 13, mode: 'faulty_tube', phase: 6.4 },
+    { x: -13.2, y: 2.88, z: 7.5, color: 0xd9f2e6, intensity: 1.4, distance: 13, mode: 'faulty_tube', phase: 7.5 },
+    { x: 8.8, y: 2.88, z: 7.5, color: 0xd9f2e6, intensity: 1.4, distance: 13, mode: 'faulty_tube', phase: 8.2 },
+    { x: 13.6, y: 2.88, z: 7.5, color: 0xd9f2e6, intensity: 1.4, distance: 13, mode: 'faulty_tube', phase: 8.8 },
+    // 2F stairwells & centered dorm/utility rooms (strictly clear of x=±9.6 partition walls)
+    { x: -19.8, y: FLOOR_HEIGHT + 2.85, z: -10.8, color: 0x4ade80, intensity: 1.25, distance: 13, mode: 'emergency_exit', phase: 9.2 },
+    { x: 19.8, y: FLOOR_HEIGHT + 2.85, z: -10.8, color: 0x4ade80, intensity: 1.25, distance: 13, mode: 'emergency_exit', phase: 10.1 },
+    { x: -12.8, y: FLOOR_HEIGHT + 2.88, z: -7.5, color: 0xd9f2e6, intensity: 1.45, distance: 14, mode: 'faulty_tube', phase: 11.3 },
+    { x: -6.4, y: FLOOR_HEIGHT + 2.88, z: -7.5, color: 0xd9f2e6, intensity: 1.4, distance: 14, mode: 'faulty_tube', phase: 11.9 },
+    { x: 0.0, y: FLOOR_HEIGHT + 2.88, z: -7.5, color: 0xc4e6ea, intensity: 1.45, distance: 14, mode: 'faulty_tube', phase: 12.4 },
+    { x: 6.4, y: FLOOR_HEIGHT + 2.88, z: -7.5, color: 0xd9f2e6, intensity: 1.4, distance: 14, mode: 'faulty_tube', phase: 12.9 },
+    { x: -12.8, y: FLOOR_HEIGHT + 2.88, z: 7.5, color: 0xd9f2e6, intensity: 1.45, distance: 14, mode: 'faulty_tube', phase: 13.5 },
+    { x: -6.4, y: FLOOR_HEIGHT + 2.88, z: 7.5, color: 0xd9f2e6, intensity: 1.4, distance: 14, mode: 'faulty_tube', phase: 14.0 },
+    { x: 6.4, y: FLOOR_HEIGHT + 2.88, z: 7.5, color: 0xd9f2e6, intensity: 1.4, distance: 14, mode: 'faulty_tube', phase: 14.6 },
+    { x: 12.8, y: FLOOR_HEIGHT + 2.88, z: 7.5, color: 0xd9f2e6, intensity: 1.45, distance: 14, mode: 'faulty_tube', phase: 15.2 },
   ];
 
   const signposts: SignpostDef[] = [

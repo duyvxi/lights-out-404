@@ -55,6 +55,168 @@ body {
   image-rendering: pixelated;
 }
 
+/* AC-74 / WL-18: Passive cold-green CCTV night-vision overlay for Ghost & Minion */
+#night-vision-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 3;
+  mix-blend-mode: screen;
+  transition: opacity 0.2s ease;
+}
+
+#night-vision-overlay[data-nv-mode='ghost_nv_full'] {
+  background:
+    radial-gradient(circle at center, rgba(64, 245, 132, 0.16) 0%, rgba(22, 130, 68, 0.1) 56%, rgba(3, 18, 10, 0.42) 100%),
+    repeating-linear-gradient(
+      to bottom,
+      rgba(90, 255, 150, 0.03) 0px,
+      rgba(90, 255, 150, 0.03) 1px,
+      rgba(0, 0, 0, 0) 2px,
+      rgba(0, 0, 0, 0) 4px
+    );
+  box-shadow: inset 0 0 90px rgba(4, 28, 14, 0.72);
+}
+
+#night-vision-overlay[data-nv-mode='ghost_nv_blind'] {
+  background:
+    radial-gradient(circle at center, rgba(58, 224, 128, 0.14) 0%, rgba(16, 84, 48, 0.12) 48%, rgba(2, 16, 10, 0.56) 100%),
+    repeating-linear-gradient(
+      to bottom,
+      rgba(80, 240, 140, 0.04) 0px,
+      rgba(80, 240, 140, 0.04) 1px,
+      rgba(0, 0, 0, 0) 2px,
+      rgba(0, 0, 0, 0) 4px
+    );
+  box-shadow: inset 0 0 115px rgba(3, 22, 12, 0.8);
+}
+
+#night-vision-overlay[data-nv-mode='minion_nv_medium'] {
+  background:
+    radial-gradient(circle at center, rgba(56, 214, 154, 0.11) 0%, rgba(18, 92, 68, 0.08) 58%, rgba(4, 18, 14, 0.4) 100%);
+  box-shadow: inset 0 0 80px rgba(4, 22, 16, 0.65);
+}
+
+.nvg-badge {
+  margin-left: 4px;
+  padding: 1px 6px;
+  border-radius: 3px;
+  font-size: 10px;
+  font-weight: 700;
+  color: #bbf7d0;
+  background: rgba(10, 56, 30, 0.85);
+  border: 1px solid rgba(74, 222, 128, 0.65);
+  letter-spacing: 0.4px;
+}
+
+/* AC-71 / AC-73 / V3.3-01 / V3.3-02: Survivor Multi-Floor Minimap (z-index: 14 sits above #touch-controls: 13 and below #blind-flash: 15) */
+#survivor-minimap {
+  --mm-effective-scale: 1;
+  position: absolute;
+  left: 89%;
+  top: 29%;
+  width: 140px;
+  z-index: 14;
+  transform: translate(-50%, -50%) scale(var(--mm-effective-scale));
+  transform-origin: center center;
+  background: rgba(8, 15, 12, 0.86);
+  border: 1px solid rgba(110, 231, 150, 0.55);
+  border-radius: 5px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.68);
+  overflow: hidden;
+  pointer-events: auto;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, width 0.18s ease;
+}
+
+#survivor-minimap.expanded {
+  width: 210px;
+  z-index: 14;
+  border-color: rgba(134, 239, 172, 0.9);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.85), 0 0 12px rgba(74, 222, 128, 0.35);
+}
+
+#survivor-minimap.collapsed {
+  width: auto;
+  min-width: 96px;
+}
+
+#survivor-minimap.collapsed .minimap-body {
+  display: none;
+}
+
+#survivor-minimap.floor-switched {
+  border-color: #fbbf24;
+  box-shadow: 0 0 16px rgba(251, 191, 36, 0.65);
+}
+
+.minimap-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 2px 5px;
+  background: rgba(12, 28, 20, 0.92);
+  border-bottom: 1px solid rgba(110, 231, 150, 0.28);
+  font-size: 10px;
+}
+
+.minimap-floor-badge {
+  color: #bbf7d0;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+#survivor-minimap.floor-switched .minimap-floor-badge {
+  color: #fde68a;
+}
+
+.minimap-actions {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.minimap-mini-btn {
+  background: rgba(18, 42, 30, 0.9);
+  border: 1px solid rgba(134, 239, 172, 0.45);
+  color: #d1fae5;
+  font-family: inherit;
+  font-size: 9px;
+  padding: 1px 4px;
+  border-radius: 2px;
+  cursor: pointer;
+  line-height: 1.2;
+}
+
+.minimap-body {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 260 / 196;
+  cursor: pointer;
+}
+
+#minimap-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.minimap-exit-hint {
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  bottom: 3px;
+  text-align: center;
+  font-size: 9px;
+  font-weight: 700;
+  color: #bbf7d0;
+  background: rgba(6, 16, 12, 0.78);
+  border: 1px solid rgba(74, 222, 128, 0.35);
+  border-radius: 2px;
+  padding: 1px 3px;
+  pointer-events: none;
+}
+
 #vhs-static-canvas {
   pointer-events: none;
   mix-blend-mode: screen;
@@ -326,13 +488,15 @@ body {
 
 #toast-stack {
   position: absolute;
-  top: max(50px, calc(env(safe-area-inset-top) + 42px));
-  right: max(12px, env(safe-area-inset-right));
+  top: max(46px, calc(env(safe-area-inset-top) + 38px));
+  left: 50%;
+  transform: translateX(-50%);
   z-index: 16;
   display: flex;
   flex-direction: column;
+  align-items: center;
   gap: 6px;
-  max-width: min(320px, 55vw);
+  max-width: min(340px, 46vw);
   pointer-events: none;
 }
 
@@ -1213,6 +1377,42 @@ body {
   pointer-events: none;
 }
 
+.se-item.se-minimap {
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 0;
+  overflow: hidden;
+  border-color: rgba(110, 231, 150, 0.75);
+  background: rgba(8, 18, 14, 0.92);
+}
+
+.se-mm-head {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  padding: 2px 6px;
+  background: rgba(18, 44, 30, 0.95);
+  border-bottom: 1px solid rgba(110, 231, 150, 0.35);
+  font-size: 10px;
+  color: #bbf7d0;
+  pointer-events: none;
+}
+
+.se-mm-grid {
+  flex: 1;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  color: #7dd3fc;
+  background-image:
+    linear-gradient(to right, rgba(110, 231, 150, 0.12) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(110, 231, 150, 0.12) 1px, transparent 1px);
+  background-size: 14px 14px;
+  pointer-events: none;
+}
+
 /* ==================== Mobile Landscape (Forced 90deg CW + Native Landscape — placed last for cascade V2.1-03) ==================== */
 #game-viewport.force-landscape,
 #summary-screen.force-landscape,
@@ -1271,9 +1471,11 @@ body {
 }
 
 #game-viewport.force-landscape #toast-stack {
-  top: max(40px, calc(env(safe-area-inset-right) + 36px));
-  right: max(14px, env(safe-area-inset-bottom));
-  max-width: min(260px, 38%);
+  top: max(38px, calc(env(safe-area-inset-right) + 34px));
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
+  max-width: min(280px, 36%);
 }
 
 #game-viewport.force-landscape #hud-bottom {

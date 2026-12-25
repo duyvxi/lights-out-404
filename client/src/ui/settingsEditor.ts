@@ -88,6 +88,8 @@ export class TouchSettingsEditor {
 
   applyToLiveDom(cfg: TouchSettingsConfig = this.savedConfig): void {
     for (const id of TOUCH_CONTROL_IDS) {
+      // V3.3-02: 'minimap' placement is viewport-clamped via SurvivorMinimapUI.setUserLayout() in onApply
+      if (id === 'minimap') continue;
       const el = document.querySelector<HTMLElement>(`#touch-controls [data-control-id="${id}"]`);
       if (!el) continue;
       const item = cfg.controls[id];
@@ -176,16 +178,19 @@ export class TouchSettingsEditor {
               const item = this.draftConfig.controls[m.id];
               const isSel = m.id === this.selectedId;
               const isJoy = m.id === 'joystick';
+              const isMinimap = m.id === 'minimap';
               return `
                 <div
-                  class="se-item ${isJoy ? 'se-joy' : ''} ${isSel ? 'selected' : ''}"
+                  class="se-item ${isJoy ? 'se-joy' : ''} ${isMinimap ? 'se-minimap' : ''} ${isSel ? 'selected' : ''}"
                   data-se-id="${m.id}"
                   style="left:${item.xPct}%;top:${item.yPct}%;width:${m.baseWidth}px;height:${m.baseHeight}px;transform:translate(-50%,-50%) scale(${item.scale});opacity:${item.opacity};"
                 >
                   ${
                     isJoy
                       ? `<div class="se-joy-ring"><span>1.2R 疾跑</span></div><div class="se-joy-knob"></div>`
-                      : `<span>${m.label}</span>`
+                      : isMinimap
+                        ? `<div class="se-mm-head"><span>1F</span><span>小地图</span></div><div class="se-mm-grid">● 你 · 电闸</div>`
+                        : `<span>${m.label}</span>`
                   }
                 </div>
               `;

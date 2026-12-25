@@ -112,11 +112,12 @@ test('AC-42: Joystick 1.2R sprint threshold & custom touch layout bounds + defau
   assert.equal(lowBright.brightnessOffset, -0.25);
   assert.equal(lowBright.graphicsQuality, 'classic_retro');
 
-  // Legacy v1 saved settings without brightnessOffset / graphicsQuality migrate cleanly to defaults
-  const legacyMigrated = clampTouchSettings({ version: 1, lookSensitivity: 1.25 });
+  // Legacy v1/v2 saved settings migrate cleanly to v3 defaults (including minimap layout)
+  const legacyMigrated = clampTouchSettings({ version: 2, lookSensitivity: 1.25 });
   assert.equal(legacyMigrated.brightnessOffset, 0);
   assert.equal(legacyMigrated.graphicsQuality, 'crisp_ps1');
   assert.equal(legacyMigrated.lookSensitivity, 1.25);
+  assert.deepEqual(legacyMigrated.controls.minimap, DEFAULT_TOUCH_SETTINGS.controls.minimap);
 
   // Verify default layout on 844x390 landscape has zero pairwise overlap within each role
   const W = 844;
