@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CROUCH_EYE_HEIGHT, FLOOR_HEIGHT, PLAYER_EYE_HEIGHT } from '../shared/constants.js';
-import { ABANDONED_CAMPUS_MAP, getRoomAt, MAP_DATA } from '../shared/mapData.js';
+import { ABANDONED_CAMPUS_MAP, getRoomAt, isPointIndoors, MAP_DATA } from '../shared/mapData.js';
 import { hasLineOfSight, isPointBlocked, moveWithCollision, type DoorStateLookup } from '../shared/physics.js';
 import type { DoorState } from '../shared/protocol.js';
 
@@ -314,4 +314,31 @@ test('V2-01..V2-04 Anti-Regression: B1 sealed north walls, no 1F pit-drop, open 
       }
     }
   }
+});
+
+test('AC-65 / V3.2-01: isPointIndoors accurately separates 1F/2F/B1 buildings from 1F outdoor courtyard & under-skybridge', () => {
+  const c = ABANDONED_CAMPUS_MAP;
+
+  // Classic dorm is always indoor
+  assert.equal(isPointIndoors(MAP_DATA, 0, 0, 0), true);
+
+  // 1F West Dorm (under 2F roof at y=6.8) -> MUST be indoor!
+  assert.equal(isPointIndoors(c, -42, 0, 6), true, '1F West Dorm must be detected as indoor');
+  // 2F West Dorm (y=3.6) -> indoor
+  assert.equal(isPointIndoors(c, -42, FLOOR_HEIGHT, 6), true, '2F West Dorm must be detected as indoor');
+  // 1F North Teaching (under 2F roof at y=6.8) -> MUST be indoor!
+  assert.equal(isPointIndoors(c, 0, 0, -35), true, '1F North Teaching must be detected as indoor');
+  // 2F North Teaching (y=3.6) -> indoor
+  assert.equal(isPointIndoors(c, 0, FLOOR_HEIGHT, -35), true, '2F North Teaching must be detected as indoor');
+  // 1F East Canteen/Bathhouse (under 1F roof at y=3.2) -> indoor
+  assert.equal(isPointIndoors(c, 42, 0, 8), true, '1F East Canteen must be detected as indoor');
+  // 2F Glass Skybridge (y=3.6) -> indoor
+  assert.equal(isPointIndoors(c, -32, FLOOR_HEIGHT, -19), true, '2F Glass Skybridge must be detected as indoor');
+  // B1 Boiler Basement (y=-3.6) -> indoor
+  assert.equal(isPointIndoors(c, 0, -FLOOR_HEIGHT, 0), true, 'B1 Boiler Hall must be detected as indoor');
+
+  // 1F Outdoor Courtyard center -> outdoor!
+  assert.equal(isPointIndoors(c, 0, 0, 14), false, '1F Courtyard center must be outdoor');
+  // 1F Outdoor Courtyard directly BENEATH the 2F Glass Skybridge (-32, 0, -19) -> MUST be outdoor!
+  assert.equal(isPointIndoors(c, -32, 0, -19), false, '1F Courtyard beneath 2F Skybridge must remain outdoor');
 });

@@ -6,7 +6,9 @@ import {
   CHARACTER_POSES,
   clampOrbitState,
   computeShowcaseRenderSize,
+  createRemotePoseTracker,
   resolveMimicDisguisedState,
+  stepRemoteCharacterPose,
 } from '../shared/characterCatalog.js';
 
 test('AC-47 / AC-52: Character catalog covers all 6 distinct archetypes with valid heights and features', () => {
@@ -89,4 +91,57 @@ test('AC-48 / AC-52 / F-V3.1-02: Mimic disguise <-> reveal morph boundaries work
   assert.equal(resolveMimicDisguisedState('mimic', 'skill', 0.5, 'auto'), false);
   // At t = 3.5 -> sin(4.725) ~= -1.0 < -0.15 => disguised (true)
   assert.equal(resolveMimicDisguisedState('mimic', 'skill', 3.5, 'auto'), true);
+});
+
+test('AC-62 / V3.2-02: stepRemoteCharacterPose eliminates 60Hz/20Hz velocity spikes and pose flickering', () => {
+  // Simulate 60Hz render loop receiving 20Hz (every 3 frames) position updates for a 4.0 m/s walking survivor
+  const walkTracker = createRemotePoseTracker();
+  let x = 0;
+  const posesWalk: string[] = [];
+  for (let frame = 0; frame < 60; frame++) {
+    const t = frame / 60;
+    if (frame > 0 && frame % 3 === 0) {
+      x += 4.0 * 0.05; // 20Hz snapshot step = 0.20m
+    }
+    const res = stepRemoteCharacterPose(walkTracker, x, 0, false, t);
+    if (frame >= 6) posesWalk.push(res.pose);
+  }
+  assert.ok(
+    posesWalk.every((p) => p === 'walk'),
+    `4.0 m/s walker at 60Hz/20Hz must remain stably in 'walk', got: ${[...new Set(posesWalk)].join(',')}`,
+  );
+
+  // Simulate 60Hz render + 20Hz updates for 4.37 m/s AI patrolling ghost -> must stay stably in 'walk' (zero 20Hz flicker!)
+  const patrolTracker = createRemotePoseTracker();
+  let px = 0;
+  const posesPatrol: string[] = [];
+  for (let frame = 0; frame < 60; frame++) {
+    const t = frame / 60;
+    if (frame > 0 && frame % 3 === 0) {
+      px += 4.37 * 0.05;
+    }
+    const res = stepRemoteCharacterPose(patrolTracker, px, 0, false, t);
+    if (frame >= 6) posesPatrol.push(res.pose);
+  }
+  assert.ok(
+    posesPatrol.every((p) => p === 'walk'),
+    `4.37 m/s AI patrol at 60Hz/20Hz must remain stably in 'walk', got: ${[...new Set(posesPatrol)].join(',')}`,
+  );
+
+  // Simulate 6.0 m/s sprinting survivor -> smoothly enters and holds 'chase', then decays back to 'idle' when stopped
+  const sprintTracker = createRemotePoseTracker();
+  let sx = 0;
+  let lastPose = 'idle';
+  for (let frame = 0; frame < 30; frame++) {
+    const t = frame / 60;
+    if (frame > 0 && frame % 3 === 0) sx += 6.0 * 0.05;
+    lastPose = stepRemoteCharacterPose(sprintTracker, sx, 0, true, t).pose;
+  }
+  assert.equal(lastPose, 'chase');
+
+  // Stop moving for 0.6s -> must cleanly decay back to 'idle'
+  for (let frame = 30; frame < 70; frame++) {
+    lastPose = stepRemoteCharacterPose(sprintTracker, sx, 0, false, frame / 60).pose;
+  }
+  assert.equal(lastPose, 'idle');
 });

@@ -544,3 +544,29 @@ export function getRoomAt(
   }
   return null;
 }
+
+/**
+ * V3.2-01 / AC-65: Accurate indoor/outdoor check across multi-story buildings & skybridges.
+ * - Classic dorm & B1 basement (y < -0.5) are always indoors.
+ * - 2F glass skybridge roof (material='glass_floor') only counts as indoor on 2F, never for 1F courtyard beneath.
+ * - Standard 1F & 2F building ceilings cover up to FLOOR_HEIGHT + CEILING_HEIGHT + 0.4 (7.2m) so 1F West Dorm
+ *   and 1F North Teaching Building under 2F roofs (6.8m) are accurately detected as indoors.
+ */
+export function isPointIndoors(map: DormMapData, x: number, y: number, z: number): boolean {
+  if (!map.isOutdoorCampus) return true;
+  if (y < -0.5) return true;
+  const maxRoofDelta = FLOOR_HEIGHT + CEILING_HEIGHT + 0.4;
+  for (const c of map.ceilingSlabs) {
+    if (x < c.minX || x > c.maxX || z < c.minZ || z > c.maxZ) continue;
+    if (c.material === 'glass_floor') {
+      if (y >= FLOOR_HEIGHT * 0.65 && c.y > y + 0.5 && c.y <= y + 4.0) {
+        return true;
+      }
+      continue;
+    }
+    if (c.y > y + 0.5 && c.y <= y + maxRoofDelta) {
+      return true;
+    }
+  }
+  return false;
+}

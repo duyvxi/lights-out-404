@@ -73,6 +73,9 @@ class LightsOut404App {
       isViewportRotated: () => this.landscape.layout.rotated,
       onApply: (cfg) => {
         this.controls.setLookSensitivity(cfg.lookSensitivity);
+        if (this.sceneRenderer) {
+          this.sceneRenderer.setVisualSettings(cfg.graphicsQuality, cfg.brightnessOffset);
+        }
       },
       onVisibilityChange: (open) => {
         this.landscape.setSettingsOpen(open);
@@ -133,6 +136,8 @@ class LightsOut404App {
   private ensureRenderer(): DormSceneRenderer {
     if (!this.sceneRenderer) {
       this.sceneRenderer = new DormSceneRenderer(this.canvasEl, this.currentMapId);
+      const cfg = this.settingsEditor.getConfig();
+      this.sceneRenderer.setVisualSettings(cfg.graphicsQuality, cfg.brightnessOffset);
     }
     return this.sceneRenderer;
   }
@@ -172,6 +177,7 @@ class LightsOut404App {
         this.landscape.setEnforceLandscape(true);
         const renderer = this.ensureRenderer();
         renderer.loadMap(this.currentMapId);
+        renderer.resetDynamicEntities();
         const { logicalWidth, logicalHeight, rotated } = this.landscape.layout;
         renderer.resize(logicalWidth, logicalHeight);
         this.controls.setViewportRotated(rotated);

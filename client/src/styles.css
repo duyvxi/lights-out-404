@@ -1028,8 +1028,8 @@ body {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 6px 10px;
-  padding: 6px 12px;
+  gap: 5px 8px;
+  padding: 5px 10px;
   background: rgba(12, 18, 20, 0.96);
   border-bottom: 1px solid rgba(158, 232, 166, 0.35);
   z-index: 5;
@@ -1092,9 +1092,19 @@ body {
 }
 
 .se-slider-label input[type='range'] {
-  width: 72px;
+  width: 58px;
   accent-color: var(--phosphor);
   cursor: pointer;
+}
+
+#settings-editor-overlay.force-landscape .se-slider-label input[type='range'] {
+  width: 48px;
+}
+
+#settings-editor-overlay.force-landscape .se-tab,
+#settings-editor-overlay.force-landscape .se-btn {
+  padding: 3px 7px;
+  font-size: 10.5px;
 }
 
 .se-stage {

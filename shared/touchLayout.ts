@@ -27,19 +27,25 @@ export interface TouchControlLayoutItem {
   opacity: number; // Opacity [0.35..1.0]
 }
 
+export type GraphicsQuality = 'crisp_ps1' | 'classic_retro';
+
 export interface TouchSettingsConfig {
   version: number;
   lookSensitivity: number; // [0.5..2.0]
+  brightnessOffset: number; // [-0.25..+0.40] (AC-66)
+  graphicsQuality: GraphicsQuality; // 'crisp_ps1' (default) | 'classic_retro' (AC-63/AC-66)
   controls: Record<TouchControlId, TouchControlLayoutItem>;
 }
 
-export const TOUCH_SETTINGS_VERSION = 1;
+export const TOUCH_SETTINGS_VERSION = 2;
 export const TOUCH_CONTROL_SCALE_MIN = 0.6;
 export const TOUCH_CONTROL_SCALE_MAX = 1.6;
 export const TOUCH_CONTROL_OPACITY_MIN = 0.35;
 export const TOUCH_CONTROL_OPACITY_MAX = 1.0;
 export const LOOK_SENSITIVITY_MIN = 0.5;
 export const LOOK_SENSITIVITY_MAX = 2.0;
+export const BRIGHTNESS_OFFSET_MIN = -0.25;
+export const BRIGHTNESS_OFFSET_MAX = 0.4;
 
 export const TOUCH_CONTROL_METAS: TouchControlMeta[] = [
   { id: 'joystick', label: '移动摇杆', roleScope: 'both', baseWidth: 92, baseHeight: 92 },
@@ -59,6 +65,8 @@ export const TOUCH_CONTROL_IDS: TouchControlId[] = TOUCH_CONTROL_METAS.map((m) =
 export const DEFAULT_TOUCH_SETTINGS: TouchSettingsConfig = {
   version: TOUCH_SETTINGS_VERSION,
   lookSensitivity: 1.0,
+  brightnessOffset: 0.0,
+  graphicsQuality: 'crisp_ps1',
   controls: {
     joystick: { xPct: 12, yPct: 74, scale: 1.0, opacity: 0.92 },
     'tc-slot-0': { xPct: 78, yPct: 55, scale: 1.0, opacity: 0.92 },
@@ -86,6 +94,8 @@ export function cloneDefaultTouchSettings(): TouchSettingsConfig {
   return {
     version: TOUCH_SETTINGS_VERSION,
     lookSensitivity: DEFAULT_TOUCH_SETTINGS.lookSensitivity,
+    brightnessOffset: DEFAULT_TOUCH_SETTINGS.brightnessOffset,
+    graphicsQuality: DEFAULT_TOUCH_SETTINGS.graphicsQuality,
     controls,
   };
 }
@@ -97,6 +107,13 @@ export function clampTouchSettings(raw: unknown): TouchSettingsConfig {
   base.lookSensitivity = Number(
     clampNum(obj.lookSensitivity, LOOK_SENSITIVITY_MIN, LOOK_SENSITIVITY_MAX, base.lookSensitivity).toFixed(2),
   );
+  base.brightnessOffset = Number(
+    clampNum(obj.brightnessOffset, BRIGHTNESS_OFFSET_MIN, BRIGHTNESS_OFFSET_MAX, base.brightnessOffset).toFixed(2),
+  );
+  base.graphicsQuality =
+    obj.graphicsQuality === 'classic_retro' || obj.graphicsQuality === 'crisp_ps1'
+      ? obj.graphicsQuality
+      : base.graphicsQuality;
   const rawControls = obj.controls && typeof obj.controls === 'object' ? (obj.controls as Record<string, unknown>) : {};
   for (const id of TOUCH_CONTROL_IDS) {
     const def = DEFAULT_TOUCH_SETTINGS.controls[id];

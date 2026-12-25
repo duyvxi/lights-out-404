@@ -91,18 +91,32 @@ test('AC-42: Joystick 1.2R sprint threshold & custom touch layout bounds + defau
     assert.ok(Math.abs(r.knobY) <= R * 1.35 + 0.01, 'Visual knob offset must cap at 1.35R');
   }
 
-  // Clamping out-of-range settings
+  // Clamping out-of-range settings + V3.2 AC-66 brightness & graphics quality migration/clamping
   const clamped = clampTouchSettings({
     lookSensitivity: 9.9,
+    brightnessOffset: 2.5,
+    graphicsQuality: 'invalid_mode',
     controls: {
       joystick: { xPct: -50, yPct: 200, scale: 5, opacity: 0.05 },
     },
   });
   assert.equal(clamped.lookSensitivity, 2.0);
+  assert.equal(clamped.brightnessOffset, 0.4);
+  assert.equal(clamped.graphicsQuality, 'crisp_ps1');
   assert.equal(clamped.controls.joystick.xPct, 6);
   assert.equal(clamped.controls.joystick.yPct, 92);
   assert.equal(clamped.controls.joystick.scale, 1.6);
   assert.equal(clamped.controls.joystick.opacity, 0.35);
+
+  const lowBright = clampTouchSettings({ brightnessOffset: -1.5, graphicsQuality: 'classic_retro' });
+  assert.equal(lowBright.brightnessOffset, -0.25);
+  assert.equal(lowBright.graphicsQuality, 'classic_retro');
+
+  // Legacy v1 saved settings without brightnessOffset / graphicsQuality migrate cleanly to defaults
+  const legacyMigrated = clampTouchSettings({ version: 1, lookSensitivity: 1.25 });
+  assert.equal(legacyMigrated.brightnessOffset, 0);
+  assert.equal(legacyMigrated.graphicsQuality, 'crisp_ps1');
+  assert.equal(legacyMigrated.lookSensitivity, 1.25);
 
   // Verify default layout on 844x390 landscape has zero pairwise overlap within each role
   const W = 844;

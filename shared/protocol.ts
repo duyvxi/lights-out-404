@@ -1,3 +1,4 @@
+import type { CharacterArchetype } from './characterCatalog.js';
 import type { DurationPreset, GhostType, ItemType, MapId } from './constants.js';
 
 export type PlayerRole = 'survivor' | 'ghost';
@@ -58,6 +59,9 @@ export interface PublicPlayerSnapshot {
   // Ghost/Minion visual flags (NEVER leaks ghostType to survivors!)
   invisible: boolean;
   disguiseAsPlayerId: string | null;
+  // AC-61 Visual Semi-Blindbox: 3D model archetype rendered when visible in sight range;
+  // disguised mimic sends 'survivor', invisible wraith or distant ghost sends undefined!
+  visualArchetype?: CharacterArchetype;
   stunnedTimer: number;
   slowedTimer: number;
   markedForGhostTimer: number;

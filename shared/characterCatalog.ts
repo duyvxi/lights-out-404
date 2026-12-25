@@ -218,3 +218,104 @@ export function resolveMimicDisguisedState(
   }
   return false;
 }
+
+export interface RemotePoseTracker {
+  initialized: boolean;
+  lastSnapX: number;
+  lastSnapZ: number;
+  lastMoveSec: number;
+  lastFrameSec: number;
+  smoothedSpeed: number;
+  currentPose: CharacterPose;
+}
+
+export function createRemotePoseTracker(): RemotePoseTracker {
+  return {
+    initialized: false,
+    lastSnapX: 0,
+    lastSnapZ: 0,
+    lastMoveSec: 0,
+    lastFrameSec: 0,
+    smoothedSpeed: 0,
+    currentPose: 'idle',
+  };
+}
+
+/**
+ * V3.2-02 / AC-62: Decouples 60-144Hz client render ticks from 20Hz network snapshots.
+ * Computes true horizontal speed ONLY when snapshot coordinates actually change, dividing by
+ * elapsed time since the previous coordinate update (preventing 3x 60Hz/20Hz velocity spikes!),
+ * smoothly decays speed to 0 after >0.14s stationary, and applies pose hysteresis so walking (4.0 m/s)
+ * and patrolling (4.37-4.75 m/s) NEVER flicker into 'chase' at 20Hz.
+ */
+export function stepRemoteCharacterPose(
+  tracker: RemotePoseTracker,
+  snapX: number,
+  snapZ: number,
+  sprinting: boolean,
+  timeSec: number,
+): { pose: CharacterPose; smoothedSpeed: number; teleported: boolean } {
+  if (!tracker.initialized) {
+    tracker.initialized = true;
+    tracker.lastSnapX = snapX;
+    tracker.lastSnapZ = snapZ;
+    tracker.lastMoveSec = timeSec;
+    tracker.lastFrameSec = timeSec;
+    tracker.smoothedSpeed = 0;
+    tracker.currentPose = sprinting ? 'chase' : 'idle';
+    return { pose: tracker.currentPose, smoothedSpeed: 0, teleported: true };
+  }
+
+  const frameDt = Math.max(0.001, Math.min(0.25, timeSec - tracker.lastFrameSec));
+  tracker.lastFrameSec = timeSec;
+
+  const dx = snapX - tracker.lastSnapX;
+  const dz = snapZ - tracker.lastSnapZ;
+  const moveDist = Math.hypot(dx, dz);
+  let teleported = false;
+
+  if (moveDist > 4.0) {
+    // Teleport / spectral warp / respawn
+    tracker.lastSnapX = snapX;
+    tracker.lastSnapZ = snapZ;
+    tracker.lastMoveSec = timeSec;
+    tracker.smoothedSpeed = 0;
+    teleported = true;
+  } else if (moveDist > 0.005) {
+    const snapDt = Math.max(0.03, Math.min(0.3, timeSec - tracker.lastMoveSec));
+    const instSpeed = moveDist / snapDt;
+    tracker.smoothedSpeed =
+      tracker.smoothedSpeed <= 0.05 ? instSpeed : tracker.smoothedSpeed * 0.55 + instSpeed * 0.45;
+    tracker.lastSnapX = snapX;
+    tracker.lastSnapZ = snapZ;
+    tracker.lastMoveSec = timeSec;
+  } else if (timeSec - tracker.lastMoveSec > 0.14) {
+    // Smoothly decay toward 0 when no new movement arrives for >140ms (~2.8 server ticks)
+    tracker.smoothedSpeed = Math.max(0, tracker.smoothedSpeed - frameDt * 18);
+  }
+
+  // Hysteresis transitions prevent boundary jitter
+  const spd = tracker.smoothedSpeed;
+  if (sprinting) {
+    tracker.currentPose = spd >= 0.35 || tracker.currentPose === 'chase' ? 'chase' : 'walk';
+  } else if (tracker.currentPose === 'chase') {
+    if (spd < 4.95) {
+      tracker.currentPose = spd >= 0.25 ? 'walk' : 'idle';
+    }
+  } else if (tracker.currentPose === 'walk') {
+    if (spd >= 5.3) {
+      tracker.currentPose = 'chase';
+    } else if (spd < 0.2) {
+      tracker.currentPose = 'idle';
+    }
+  } else {
+    // idle
+    if (spd >= 5.3) {
+      tracker.currentPose = 'chase';
+    } else if (spd >= 0.35) {
+      tracker.currentPose = 'walk';
+    }
+  }
+
+  return { pose: tracker.currentPose, smoothedSpeed: tracker.smoothedSpeed, teleported };
+}

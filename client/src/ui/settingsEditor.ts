@@ -1,4 +1,6 @@
 import {
+  BRIGHTNESS_OFFSET_MAX,
+  BRIGHTNESS_OFFSET_MIN,
   LOOK_SENSITIVITY_MAX,
   LOOK_SENSITIVITY_MIN,
   TOUCH_CONTROL_IDS,
@@ -122,6 +124,9 @@ export class TouchSettingsEditor {
     const scalePct = Math.round(selItem.scale * 100);
     const opacityPct = Math.round(selItem.opacity * 100);
     const sensText = `${this.draftConfig.lookSensitivity.toFixed(2)}×`;
+    const brightPct = Math.round(this.draftConfig.brightnessOffset * 100);
+    const brightText = brightPct === 0 ? '标准' : `${brightPct > 0 ? '+' : ''}${brightPct}%`;
+    const isCrisp = this.draftConfig.graphicsQuality === 'crisp_ps1';
 
     const visibleMetas = TOUCH_CONTROL_METAS.filter(
       (m) => m.roleScope === 'both' || m.roleScope === this.previewRole,
@@ -133,6 +138,7 @@ export class TouchSettingsEditor {
           <div class="se-role-tabs">
             <button type="button" class="se-tab ${this.previewRole === 'survivor' ? 'active' : ''}" data-role="survivor">人类键位</button>
             <button type="button" class="se-tab ${this.previewRole === 'ghost' ? 'active' : ''}" data-role="ghost">厉鬼键位</button>
+            <button type="button" id="se-btn-quality" class="se-tab ${isCrisp ? 'active' : ''}" title="切换渲染清晰度">${isCrisp ? '画质:PS1清晰' : '画质:经典复古'}</button>
           </div>
 
           <div class="se-sliders">
@@ -148,6 +154,10 @@ export class TouchSettingsEditor {
             <label class="se-slider-label">
               灵敏度 <b id="se-sens-val">${sensText}</b>
               <input id="se-sens-input" type="range" min="${Math.round(LOOK_SENSITIVITY_MIN * 100)}" max="${Math.round(LOOK_SENSITIVITY_MAX * 100)}" step="5" value="${Math.round(this.draftConfig.lookSensitivity * 100)}" />
+            </label>
+            <label class="se-slider-label">
+              亮度 <b id="se-bright-val">${brightText}</b>
+              <input id="se-bright-input" type="range" min="${Math.round(BRIGHTNESS_OFFSET_MIN * 100)}" max="${Math.round(BRIGHTNESS_OFFSET_MAX * 100)}" step="5" value="${brightPct}" />
             </label>
           </div>
 
@@ -190,7 +200,7 @@ export class TouchSettingsEditor {
   }
 
   private bindEditorEvents(): void {
-    this.overlayEl.querySelectorAll<HTMLButtonElement>('.se-tab').forEach((btn) => {
+    this.overlayEl.querySelectorAll<HTMLButtonElement>('.se-tab[data-role]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const role = btn.getAttribute('data-role') as 'survivor' | 'ghost';
         if (!role || role === this.previewRole) return;
@@ -203,9 +213,19 @@ export class TouchSettingsEditor {
       });
     });
 
+    const qualityBtn = this.overlayEl.querySelector<HTMLButtonElement>('#se-btn-quality');
+    qualityBtn?.addEventListener('click', () => {
+      this.draftConfig.graphicsQuality =
+        this.draftConfig.graphicsQuality === 'crisp_ps1' ? 'classic_retro' : 'crisp_ps1';
+      const isCrisp = this.draftConfig.graphicsQuality === 'crisp_ps1';
+      qualityBtn.classList.toggle('active', isCrisp);
+      qualityBtn.textContent = isCrisp ? '画质:PS1清晰' : '画质:经典复古';
+    });
+
     const scaleInput = this.overlayEl.querySelector<HTMLInputElement>('#se-scale-input');
     const opacityInput = this.overlayEl.querySelector<HTMLInputElement>('#se-opacity-input');
     const sensInput = this.overlayEl.querySelector<HTMLInputElement>('#se-sens-input');
+    const brightInput = this.overlayEl.querySelector<HTMLInputElement>('#se-bright-input');
 
     scaleInput?.addEventListener('input', () => {
       const val = Number(scaleInput.value) / 100;
@@ -228,6 +248,13 @@ export class TouchSettingsEditor {
       this.draftConfig.lookSensitivity = Number(val.toFixed(2));
       const lbl = this.overlayEl.querySelector('#se-sens-val');
       if (lbl) lbl.textContent = `${val.toFixed(2)}×`;
+    });
+
+    brightInput?.addEventListener('input', () => {
+      const pct = Number(brightInput.value);
+      this.draftConfig.brightnessOffset = Number((pct / 100).toFixed(2));
+      const lbl = this.overlayEl.querySelector('#se-bright-val');
+      if (lbl) lbl.textContent = pct === 0 ? '标准' : `${pct > 0 ? '+' : ''}${pct}%`;
     });
 
     this.overlayEl.querySelector('#se-btn-reset')?.addEventListener('click', () => {

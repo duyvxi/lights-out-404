@@ -1688,8 +1688,28 @@ export class GameEngine implements DoorStateLookup {
     const blackoutActive = this.wardenBlackoutSec > 0 || this.activeHorrorEvent?.type === 'BLACKOUT';
     const effectiveLightsOn = this.lightsOn && !blackoutActive;
 
+    const VISUAL_SIGHT_RANGE = 34;
+
     const playersSnapshot: PublicPlayerSnapshot[] = [...this.players.values()].map((p) => {
       const isSelf = p.id === receiverId;
+      let visualArchetype: PublicPlayerSnapshot['visualArchetype'];
+      if (p.role === 'survivor') {
+        visualArchetype = p.status === 'minion' ? 'minion' : 'survivor';
+      } else if (isSelf || receiver?.role === 'ghost' || receiver?.status === 'minion') {
+        visualArchetype = p.disguiseAsPlayerId ? 'survivor' : p.ghostType;
+      } else if (p.disguiseAsPlayerId) {
+        // Disguised Mimic looks 100% like a survivor even in protocol payload!
+        visualArchetype = 'survivor';
+      } else if (p.invisible) {
+        // Invisible Wraith leaks zero visual archetype
+        visualArchetype = undefined;
+      } else if (receiver && distance3D(receiver.x, receiver.y, receiver.z, p.x, p.y, p.z) <= VISUAL_SIGHT_RANGE) {
+        // AC-61: Only reveal the 3D visual model once the undisguised ghost enters sight range!
+        visualArchetype = p.ghostType;
+      } else {
+        visualArchetype = undefined;
+      }
+
       const snap: PublicPlayerSnapshot = {
         id: p.id,
         nickname: p.nickname,
@@ -1710,6 +1730,7 @@ export class GameEngine implements DoorStateLookup {
         hasBeenTrapped: p.hasBeenTrapped,
         invisible: p.invisible,
         disguiseAsPlayerId: p.disguiseAsPlayerId,
+        visualArchetype,
         stunnedTimer: Number(p.stunnedTimer.toFixed(2)),
         slowedTimer: Number(p.slowedTimer.toFixed(2)),
         markedForGhostTimer: Number(p.markedForGhostTimer.toFixed(2)),

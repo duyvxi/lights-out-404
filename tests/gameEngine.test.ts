@@ -816,3 +816,78 @@ test('AC-40 & AC-41: Strict 4.0 m/s walk / 6.0 m/s sprint, 0 stamina drain on wa
     `V2.2-02: Campus AI patrol speed must match unified 4.75*0.92=4.37 m/s (no 1.12x boost), got ${aiDist.toFixed(3)} m/s`,
   );
 });
+
+test('AC-61: Visual Semi-Blindbox reveals ghost 3D archetype only when close & undisguised/visible, while hiding ghostType', () => {
+  // 1) Distant ghost (>34m) on abandoned_campus must NOT leak visualArchetype or ghostType
+  const engine = new GameEngine(
+    [
+      { id: 's1', nickname: '阿明', role: 'survivor' },
+      { id: 's2', nickname: '小红', role: 'survivor' },
+      { id: 'g1', nickname: '伪人', role: 'ghost' },
+    ],
+    'mimic',
+    'standard',
+    909,
+    { onToast: () => {}, onJumpscare: () => {}, onGameOver: () => {} },
+    'abandoned_campus',
+  );
+
+  const s1 = engine.players.get('s1')!;
+  const g1 = engine.players.get('g1')!;
+
+  // Far away (>34m): visualArchetype is undefined, ghostType is undefined
+  s1.x = -20;
+  s1.y = 0;
+  s1.z = 26;
+  g1.x = 35;
+  g1.y = 0;
+  g1.z = 26;
+  const farSnap = engine.buildSnapshotForPlayer('s1');
+  const farGhost = farSnap.players.find((p) => p.id === 'g1')!;
+  assert.equal(farGhost.ghostType, undefined);
+  assert.equal(farGhost.visualArchetype, undefined, 'Distant ghost (>34m) must not leak visualArchetype');
+
+  // Close & undisguised (<=34m): visualArchetype is 'mimic', ghostType STILL undefined!
+  g1.x = -8;
+  g1.y = 0;
+  g1.z = 26;
+  const closeSnap = engine.buildSnapshotForPlayer('s1');
+  const closeGhost = closeSnap.players.find((p) => p.id === 'g1')!;
+  assert.equal(closeGhost.ghostType, undefined, 'WL-03: ghostType must remain hidden from survivors');
+  assert.equal(closeGhost.visualArchetype, 'mimic', 'AC-61: Undisguised close ghost renders its true 3D model');
+
+  // Close & disguised Mimic: visualArchetype MUST be 'survivor'
+  g1.skill1Cd = 0;
+  assert.equal(engine.handleGhostSkill('g1', 1), true);
+  assert.ok(g1.disguiseAsPlayerId !== null);
+  const disguisedSnap = engine.buildSnapshotForPlayer('s1');
+  const disguisedGhost = disguisedSnap.players.find((p) => p.id === 'g1')!;
+  assert.equal(disguisedGhost.ghostType, undefined);
+  assert.equal(disguisedGhost.visualArchetype, 'survivor', 'AC-61: Disguised Mimic must appear as survivor');
+
+  // Invisible Wraith close by: visualArchetype MUST be undefined
+  const wraithEngine = new GameEngine(
+    [
+      { id: 's1', nickname: '阿明', role: 'survivor' },
+      { id: 'g1', nickname: '水鬼', role: 'ghost' },
+    ],
+    'wraith',
+    'standard',
+    910,
+    { onToast: () => {}, onJumpscare: () => {}, onGameOver: () => {} },
+    'abandoned_campus',
+  );
+  const ws1 = wraithEngine.players.get('s1')!;
+  const wg1 = wraithEngine.players.get('g1')!;
+  ws1.x = -10;
+  ws1.z = 20;
+  wg1.x = -5;
+  wg1.z = 20;
+  wg1.skill1Cd = 0;
+  assert.equal(wraithEngine.handleGhostSkill('g1', 1), true);
+  assert.equal(wg1.invisible, true);
+  const invSnap = wraithEngine.buildSnapshotForPlayer('s1');
+  const invGhost = invSnap.players.find((p) => p.id === 'g1')!;
+  assert.equal(invGhost.ghostType, undefined);
+  assert.equal(invGhost.visualArchetype, undefined, 'AC-61: Invisible Wraith must not leak visualArchetype');
+});
